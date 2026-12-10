@@ -84,6 +84,9 @@ class PlayerActivity : ComponentActivity() {
         binding.pickButton.setOnClickListener { pickVideo.launch(arrayOf("video/*")) }
         binding.diagnoseButton.setOnClickListener {
             statusOverride = SmoothMotion.diagnose(this)
+            // Repaint now: the status flow only pushes on change, and diagnose
+            // usually runs while the status is steady.
+            renderStatus(smoothMotion.status.value)
         }
 
         if (!smoothMotion.isSupported) {
@@ -95,6 +98,7 @@ class PlayerActivity : ComponentActivity() {
                 renderStatus(status)
             }
         })
+        renderStatus(smoothMotion.status.value)
 
         // 4. Play whatever we were handed, or the last video.
         val fromIntent = intent?.data
