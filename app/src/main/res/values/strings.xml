@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Smooth Motion Player</string>
+    <string name="smooth_motion">Smooth motion</string>
+    <string name="pick_video">选视频</string>
+    <string name="diagnose">诊断</string>
+    <string name="status_idle">未选择视频</string>
+    <string name="unsupported_gpu">这台手机的图形驱动不支持（需要 OpenGL ES 3.2）</string>
+</resources>

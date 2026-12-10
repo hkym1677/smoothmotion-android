@@ -1,0 +1,68 @@
+name: build
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      # JDK 21 is what the upstream CI uses and what AGP 9.3.1 wants.
+      # If a "Gradle requires a newer/older JVM" error appears, try '17'.
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: gradle/actions/setup-gradle@v5
+
+      # ubuntu-latest ships an Android SDK at ANDROID_HOME; AGP installs the
+      # platform and build tools it needs on first use. No setup-android needed.
+      - name: chmod gradlew
+        run: chmod +x ./gradlew
+
+      # The untouched sample first: if it breaks, the library is the problem,
+      # not our code.
+      - name: Build sample (baseline)
+        run: ./gradlew :sample:assembleDebug --no-daemon --stacktrace
+
+      - name: Build player app
+        run: ./gradlew :app:assembleDebug --no-daemon --stacktrace
+
+      # Integration self-check from docs/INTEGRATION.md step 6: every player
+      # gets install between build() and prepare(), and release before release().
+      - name: Grep self-check
+        if: always()
+        run: |
+          echo '--- ExoPlayer.Builder / install / prepare / release sites ---'
+          grep -rn 'ExoPlayer.Builder\|SmoothMotion.install\|\.prepare()\|bindSmoothMotion\|smoothMotion.release()\|player.release()' \
+            app/src/main/kotlin || true
+          echo '--- setVideoEffects must not appear (install() owns it) ---'
+          if grep -rn 'setVideoEffects(' app/src/main/kotlin; then
+            echo '::error::setVideoEffects() must be replaced by SmoothMotion.install(..., otherEffects = ...)'
+            exit 1
+          fi
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smooth-motion-player-debug
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: warn
+          retention-days: 30
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sample-debug
+          path: sample/build/outputs/apk/debug/*.apk
+          if-no-files-found: warn
+          retention-days: 14

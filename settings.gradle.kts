@@ -24,3 +24,6 @@ include(":smoothmotion-core")
 include(":smoothmotion-media3")
 include(":smoothmotion-ui")
 include(":sample")
+// Our player app. :sample stays untouched as the regression baseline: if it
+// still builds and runs, the library is fine and any breakage is ours.
+include(":app")
