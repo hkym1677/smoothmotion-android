@@ -75,13 +75,20 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="@string/speed" />
-
             <Button
                 android:id="@+id/resizeButton"
                 style="?android:attr/buttonStyleSmall"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="@string/resize_mode" />
+
+            <Button
+                android:id="@+id/orientationButton"
+                style="?android:attr/buttonStyleSmall"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/orientation" />
+
 
             <Button
                 android:id="@+id/diagnoseButton"

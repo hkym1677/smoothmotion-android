@@ -2,8 +2,14 @@ package io.github.ivorisnoob.smoothmotion.player
 
 import android.app.AlertDialog
 import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.view.View
+import android.view.WindowInsets
+import android.view.WindowInsetsController
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -132,6 +138,8 @@ class PlayerActivity : ComponentActivity() {
 
         resizeButton.setOnClickListener { showResizeMenu() }
 
+        orientationButton.setOnClickListener { showOrientationMenu() }
+
         diagnoseButton.setOnClickListener {
             statusOverride = SmoothMotion.diagnose(this@PlayerActivity)
             // Repaint now: the status flow only pushes on change, and diagnose
@@ -145,6 +153,14 @@ class PlayerActivity : ComponentActivity() {
 
         // Start at the saved resize mode, defaulting to fit.
         playerView.resizeMode = preferences.getInt(KEY_RESIZE, AspectRatioFrameLayout.RESIZE_MODE_FIT)
+
+        // Restore the saved orientation. Default to sensor-landscape-friendly
+        // "unspecified" so the system switch decides, but the menu is one tap away.
+        applyOrientation(
+            preferences.getInt(KEY_ORIENTATION, ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED),
+            persist = false,
+        )
+        updateSystemBars()
     }
 
     // ---- Subtitles -------------------------------------------------------
@@ -276,6 +292,84 @@ class PlayerActivity : ComponentActivity() {
             .show()
     }
 
+    // ---- Orientation -----------------------------------------------------
+
+    /**
+     * A video player has to drive its own orientation: [android:configChanges]
+     * only stops the Activity being rebuilt, it does not make the window
+     * rotate. Without this the picture stays portrait whenever the system's
+     * auto-rotate switch is off, which is the default on many phones.
+     */
+    private fun showOrientationMenu() {
+        val labels = arrayOf("自动旋转", "强制横屏", "强制竖屏")
+        val current = when (requestedOrientation) {
+            ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE -> 1
+            ActivityInfo.SCREEN_ORIENTATION_PORTRAIT -> 2
+            else -> 0
+        }
+        AlertDialog.Builder(this)
+            .setTitle("屏幕方向")
+            .setSingleChoiceItems(labels, current) { dialog, which ->
+                applyOrientation(
+                    when (which) {
+                        1 -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                        2 -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+                        else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                    },
+                    persist = true,
+                )
+                dialog.dismiss()
+            }
+            .show()
+    }
+
+    private fun applyOrientation(orientation: Int, persist: Boolean) {
+        requestedOrientation = orientation
+        if (persist) {
+            preferences.edit().putInt(KEY_ORIENTATION, orientation).apply()
+        }
+    }
+
+    /**
+     * Hides the system bars in landscape and shows them in portrait. The
+     * video's own controller stays available either way.
+     */
+    private fun updateSystemBars() {
+        val landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        if (landscape) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                window.insetsController?.let {
+                    it.hide(WindowInsets.Type.systemBars())
+                    it.systemBarsBehavior =
+                        WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                }
+            } else {
+                @Suppress("DEPRECATION")
+                window.decorView.systemUiVisibility = (
+                    View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                        or View.SYSTEM_UI_FLAG_FULLSCREEN
+                        or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                        or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                    )
+            }
+        } else {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                window.insetsController?.show(WindowInsets.Type.systemBars())
+            } else {
+                @Suppress("DEPRECATION")
+                window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_VISIBLE
+            }
+        }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        updateSystemBars()
+        // The surface changes size here. SmoothMotion redraws a paused frame on
+        // its own (docs/TRAPS.md, "A paused frame after a surface change"), so
+        // nothing else is needed.
+    }
+
     // ---- Playback --------------------------------------------------------
 
     private fun play(uri: Uri) {
@@ -393,3 +487,4 @@ private fun describeZh(status: FrameInterpolationStatus): String = when (status)
 private const val KEY_ENABLED = "smoothMotionEnabled"
 private const val KEY_LAST_URI = "lastUri"
 private const val KEY_RESIZE = "resizeMode"
+private const val KEY_ORIENTATION = "orientation"

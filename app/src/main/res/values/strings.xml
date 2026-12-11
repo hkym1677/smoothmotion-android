@@ -8,6 +8,7 @@
     <string name="audio_track">音轨</string>
     <string name="speed">倍速</string>
     <string name="resize_mode">画面</string>
+    <string name="orientation">方向</string>
     <string name="status_idle">未选择视频</string>
     <string name="unsupported_gpu">这台手机的图形驱动不支持（需要 OpenGL ES 3.2）</string>
     <string name="no_audio_tracks">这个视频没有音轨</string>
