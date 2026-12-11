@@ -167,7 +167,7 @@ class PlayerActivity : ComponentActivity() {
                             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
                             .build()
                     }
-                    1 -> pickSubtitle.launch(arrayOf("text/*", "application/x-subrip", "*/*"))
+                    1 -> pickSubtitle.launch(arrayOf("*/*"))
                     else -> {
                         val index = which - 2
                         selectEmbeddedSubtitle(index)
@@ -183,7 +183,9 @@ class PlayerActivity : ComponentActivity() {
             .flatMap { group ->
                 (0 until group.length).map { i ->
                     val format = group.getTrackFormat(i)
-                    format.label ?: format.language ?: "Track ${i + 1}"
+                    // label is CharSequence?, language String?: toString() keeps
+                    // the elvis chain typed as List<String>.
+                    (format.label ?: format.language ?: "Track ${i + 1}").toString()
                 }
             }
 
@@ -209,7 +211,7 @@ class PlayerActivity : ComponentActivity() {
         val names = groups.flatMap { group ->
             (0 until group.length).map { i ->
                 val format = group.getTrackFormat(i)
-                format.label ?: format.language ?: "Track ${i + 1}"
+                (format.label ?: format.language ?: "Track ${i + 1}").toString()
             }
         }
         AlertDialog.Builder(this)
@@ -361,15 +363,22 @@ private fun describeZh(status: FrameInterpolationStatus): String = when (status)
     FrameInterpolationStatus.Disabled -> "关闭"
     FrameInterpolationStatus.NeedsRestart -> "需重建播放器后生效"
     FrameInterpolationStatus.Measuring -> "正在测量片源"
-    is FrameInterpolationStatus.Active -> buildString {
-        append("$sourceFps → $outputFps fps")
-        when (limit) {
-            FrameInterpolationStatus.RateLimit.RESOLUTION -> append("（受画面尺寸限制，低于 $targetFps）")
-            FrameInterpolationStatus.RateLimit.SCREEN -> append("（屏幕锁在 $targetFps 以下）")
-            FrameInterpolationStatus.RateLimit.NONE -> Unit
+    is FrameInterpolationStatus.Active -> {
+        // Inside buildString the implicit receiver is the StringBuilder, so the
+        // Active fields have to be reached through a named local.
+        val active = status
+        buildString {
+            append("${active.sourceFps} → ${active.outputFps} fps")
+            when (active.limit) {
+                FrameInterpolationStatus.RateLimit.RESOLUTION ->
+                    append("（受画面尺寸限制，低于 ${active.targetFps}）")
+                FrameInterpolationStatus.RateLimit.SCREEN ->
+                    append("（屏幕锁在 ${active.targetFps} 以下）")
+                FrameInterpolationStatus.RateLimit.NONE -> Unit
+            }
         }
     }
-    is FrameInterpolationStatus.NotNeeded -> "不需要：片源已是 $playingFps fps"
+    is FrameInterpolationStatus.NotNeeded -> "不需要：片源已是 ${status.playingFps} fps"
     FrameInterpolationStatus.Live -> "暂停：直播流"
     FrameInterpolationStatus.Hdr -> "暂停：HDR 片源"
     FrameInterpolationStatus.Hot -> "暂停：手机过热"
