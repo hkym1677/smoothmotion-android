@@ -1,9 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Smooth Motion Player</string>
-    <string name="smooth_motion">Smooth motion</string>
+    <string name="smooth_motion">补帧</string>
     <string name="pick_video">选视频</string>
     <string name="diagnose">诊断</string>
+    <string name="subtitle">字幕</string>
+    <string name="audio_track">音轨</string>
+    <string name="speed">倍速</string>
+    <string name="resize_mode">画面</string>
     <string name="status_idle">未选择视频</string>
     <string name="unsupported_gpu">这台手机的图形驱动不支持（需要 OpenGL ES 3.2）</string>
+    <string name="no_audio_tracks">这个视频没有音轨</string>
+    <string name="subtitle_off">关闭字幕</string>
+    <string name="subtitle_pick_file">选外挂字幕文件</string>
 </resources>

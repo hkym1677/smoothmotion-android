@@ -14,6 +14,7 @@
         android:background="#FF000000"
         app:resize_mode="fit"
         app:show_buffering="when_playing"
+        app:show_subtitle_button="true"
         app:use_controller="true" />
 
     <TextView
@@ -21,40 +22,74 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:paddingHorizontal="16dp"
-        android:paddingVertical="8dp"
+        android:paddingTop="6dp"
+        android:paddingBottom="2dp"
         android:text="@string/status_idle"
         android:textColor="#FFFFFFFF"
-        android:textSize="13sp" />
+        android:textSize="12sp" />
 
-    <LinearLayout
+    <HorizontalScrollView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingHorizontal="12dp"
-        android:paddingBottom="16dp">
+        android:paddingHorizontal="8dp"
+        android:scrollbars="none">
 
-        <Switch
-            android:id="@+id/smoothSwitch"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:text="@string/smooth_motion"
-            android:textColor="#FFFFFFFF" />
-
-        <Button
-            android:id="@+id/pickButton"
-            style="?android:attr/buttonStyleSmall"
+        <LinearLayout
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="@string/pick_video" />
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
 
-        <Button
-            android:id="@+id/diagnoseButton"
-            style="?android:attr/buttonStyleSmall"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="@string/diagnose" />
-    </LinearLayout>
+            <Switch
+                android:id="@+id/smoothSwitch"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:paddingEnd="8dp"
+                android:text="@string/smooth_motion"
+                android:textColor="#FFFFFFFF" />
+
+            <Button
+                android:id="@+id/pickButton"
+                style="?android:attr/buttonStyleSmall"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/pick_video" />
+
+            <Button
+                android:id="@+id/subtitleButton"
+                style="?android:attr/buttonStyleSmall"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/subtitle" />
+
+            <Button
+                android:id="@+id/audioButton"
+                style="?android:attr/buttonStyleSmall"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/audio_track" />
+
+            <Button
+                android:id="@+id/speedButton"
+                style="?android:attr/buttonStyleSmall"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/speed" />
+
+            <Button
+                android:id="@+id/resizeButton"
+                style="?android:attr/buttonStyleSmall"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/resize_mode" />
+
+            <Button
+                android:id="@+id/diagnoseButton"
+                style="?android:attr/buttonStyleSmall"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/diagnose" />
+        </LinearLayout>
+    </HorizontalScrollView>
 
 </LinearLayout>

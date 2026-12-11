@@ -1,19 +1,24 @@
 package io.github.ivorisnoob.smoothmotion.player
 
+import android.app.AlertDialog
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.view.WindowManager
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.OptIn
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.AspectRatioFrameLayout
 import io.github.ivorisnoob.smoothmotion.media3.FrameInterpolationStatus
 import io.github.ivorisnoob.smoothmotion.media3.SmoothMotion
 import io.github.ivorisnoob.smoothmotion.media3.SmoothMotionConfig
-import io.github.ivorisnoob.smoothmotion.media3.describe
 import io.github.ivorisnoob.smoothmotion.player.databinding.ActivityPlayerBinding
 import io.github.ivorisnoob.smoothmotion.ui.bindSmoothMotion
 import io.github.ivorisnoob.smoothmotion.ui.unbindSmoothMotion
@@ -41,14 +46,33 @@ class PlayerActivity : ComponentActivity() {
 
     private val preferences by lazy { getSharedPreferences("player", MODE_PRIVATE) }
 
-    /** OpenDocument + takePersistableUriPermission, or the grant dies with the process. */
+    /** The video now playing, kept so a subtitle picked later can be attached to it. */
+    private var currentVideo: Uri? = null
+
+    /** An external subtitle picked by hand; null means "whatever is inside the file". */
+    private var externalSubtitle: Uri? = null
+
     private val pickVideo = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
-            runCatching {
-                contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
+            persist(uri)
             preferences.edit().putString(KEY_LAST_URI, uri.toString()).apply()
+            externalSubtitle = null
             play(uri)
+        }
+    }
+
+    private val pickSubtitle = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            persist(uri)
+            externalSubtitle = uri
+            currentVideo?.let(::play)
+        }
+    }
+
+    private fun persist(uri: Uri) {
+        // Without this the grant dies with the process and the next launch cannot read the file.
+        runCatching {
+            contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
     }
 
@@ -73,25 +97,7 @@ class PlayerActivity : ComponentActivity() {
         binding.playerView.player = player
         binding.playerView.bindSmoothMotion(smoothMotion)
 
-        binding.smoothSwitch.apply {
-            isChecked = smoothMotion.enabled
-            isEnabled = smoothMotion.isSupported
-            setOnCheckedChangeListener { _, checked ->
-                smoothMotion.enabled = checked
-                preferences.edit().putBoolean(KEY_ENABLED, checked).apply()
-            }
-        }
-        binding.pickButton.setOnClickListener { pickVideo.launch(arrayOf("video/*")) }
-        binding.diagnoseButton.setOnClickListener {
-            statusOverride = SmoothMotion.diagnose(this)
-            // Repaint now: the status flow only pushes on change, and diagnose
-            // usually runs while the status is steady.
-            renderStatus(smoothMotion.status.value)
-        }
-
-        if (!smoothMotion.isSupported) {
-            statusOverride = getString(R.string.unsupported_gpu)
-        }
+        setUpControls()
 
         smoothMotion.addListener(object : SmoothMotion.Listener {
             override fun onStatusChanged(status: FrameInterpolationStatus) {
@@ -106,10 +112,209 @@ class PlayerActivity : ComponentActivity() {
         (fromIntent ?: last)?.let(::play)
     }
 
+    private fun setUpControls() = with(binding) {
+        smoothSwitch.apply {
+            isChecked = smoothMotion.enabled
+            isEnabled = smoothMotion.isSupported
+            setOnCheckedChangeListener { _, checked ->
+                smoothMotion.enabled = checked
+                preferences.edit().putBoolean(KEY_ENABLED, checked).apply()
+            }
+        }
+
+        pickButton.setOnClickListener { pickVideo.launch(arrayOf("video/*")) }
+
+        subtitleButton.setOnClickListener { showSubtitleMenu() }
+
+        audioButton.setOnClickListener { showAudioMenu() }
+
+        speedButton.setOnClickListener { showSpeedMenu() }
+
+        resizeButton.setOnClickListener { showResizeMenu() }
+
+        diagnoseButton.setOnClickListener {
+            statusOverride = SmoothMotion.diagnose(this@PlayerActivity)
+            // Repaint now: the status flow only pushes on change, and diagnose
+            // usually runs while the status is steady.
+            renderStatus(smoothMotion.status.value)
+        }
+
+        if (!smoothMotion.isSupported) {
+            statusOverride = getString(R.string.unsupported_gpu)
+        }
+
+        // Start at the saved resize mode, defaulting to fit.
+        playerView.resizeMode = preferences.getInt(KEY_RESIZE, AspectRatioFrameLayout.RESIZE_MODE_FIT)
+    }
+
+    // ---- Subtitles -------------------------------------------------------
+
+    private fun showSubtitleMenu() {
+        val embedded = embeddedSubtitleNames()
+        val items = buildList {
+            add(getString(R.string.subtitle_off))
+            add(getString(R.string.subtitle_pick_file))
+            addAll(embedded)
+        }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.subtitle)
+            .setItems(items.toTypedArray()) { _, which ->
+                when (which) {
+                    0 -> {
+                        externalSubtitle = null
+                        player.trackSelectionParameters = player.trackSelectionParameters
+                            .buildUpon()
+                            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                            .build()
+                    }
+                    1 -> pickSubtitle.launch(arrayOf("text/*", "application/x-subrip", "*/*"))
+                    else -> {
+                        val index = which - 2
+                        selectEmbeddedSubtitle(index)
+                    }
+                }
+            }
+            .show()
+    }
+
+    private fun embeddedSubtitleNames(): List<String> =
+        player.currentTracks.groups
+            .filter { it.type == C.TRACK_TYPE_TEXT }
+            .flatMap { group ->
+                (0 until group.length).map { i ->
+                    val format = group.getTrackFormat(i)
+                    format.label ?: format.language ?: "Track ${i + 1}"
+                }
+            }
+
+    private fun selectEmbeddedSubtitle(index: Int) {
+        val group = player.currentTracks.groups
+            .filter { it.type == C.TRACK_TYPE_TEXT }
+            .getOrNull(index) ?: return
+        player.trackSelectionParameters = player.trackSelectionParameters
+            .buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+            .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, 0))
+            .build()
+    }
+
+    // ---- Audio tracks ----------------------------------------------------
+
+    private fun showAudioMenu() {
+        val groups = player.currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
+        if (groups.isEmpty()) {
+            toast(getString(R.string.no_audio_tracks))
+            return
+        }
+        val names = groups.flatMap { group ->
+            (0 until group.length).map { i ->
+                val format = group.getTrackFormat(i)
+                format.label ?: format.language ?: "Track ${i + 1}"
+            }
+        }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.audio_track)
+            .setItems(names.toTypedArray()) { _, which ->
+                // Map the flat index back to its group.
+                var remaining = which
+                for (group in groups) {
+                    if (remaining < group.length) {
+                        player.trackSelectionParameters = player.trackSelectionParameters
+                            .buildUpon()
+                            .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, remaining))
+                            .build()
+                        return@setItems
+                    }
+                    remaining -= group.length
+                }
+            }
+            .show()
+    }
+
+    // ---- Speed -----------------------------------------------------------
+
+    private fun showSpeedMenu() {
+        val speeds = floatArrayOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f, 3f)
+        val labels = speeds.map { if (it == 1f) "1x（正常）" else "${it}x" }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.speed)
+            .setItems(labels.toTypedArray()) { _, which ->
+                val speed = speeds[which]
+                // setPlaybackSpeed does not rebuild the player; Smooth motion
+                // keeps outputting at the screen rate and simply gets more or
+                // fewer source frames per second to work from.
+                player.setPlaybackSpeed(speed)
+                toast("${speed}x")
+            }
+            .show()
+    }
+
+    // ---- Picture shape ---------------------------------------------------
+
+    private fun showResizeMenu() {
+        val modes = intArrayOf(
+            AspectRatioFrameLayout.RESIZE_MODE_FIT,
+            AspectRatioFrameLayout.RESIZE_MODE_ZOOM,
+            AspectRatioFrameLayout.RESIZE_MODE_FILL,
+            AspectRatioFrameLayout.RESIZE_MODE_FIXED_WIDTH,
+            AspectRatioFrameLayout.RESIZE_MODE_FIXED_HEIGHT,
+        )
+        val labels = arrayOf("适应（保持比例）", "裁剪填满", "拉伸填满", "固定宽度", "固定高度")
+        val current = modes.indexOf(binding.playerView.resizeMode).coerceAtLeast(0)
+        AlertDialog.Builder(this)
+            .setTitle(R.string.resize_mode)
+            .setSingleChoiceItems(labels, current) { dialog, which ->
+                binding.playerView.resizeMode = modes[which]
+                preferences.edit().putInt(KEY_RESIZE, modes[which]).apply()
+                dialog.dismiss()
+            }
+            .show()
+    }
+
+    // ---- Playback --------------------------------------------------------
+
+    private fun play(uri: Uri) {
+        currentVideo = uri
+        statusOverride = null
+        val item = MediaItem.Builder()
+            .setUri(uri)
+            .apply {
+                externalSubtitle?.let { sub ->
+                    setSubtitleConfigurations(
+                        listOf(
+                            MediaItem.SubtitleConfiguration.Builder(sub)
+                                .setMimeType(mimeTypeOf(sub))
+                                .setLabel("外挂字幕")
+                                .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
+                                .build()
+                        )
+                    )
+                }
+            }
+            .build()
+        player.setMediaItem(item)
+        player.prepare()
+        player.play()
+    }
+
+    /** Best-effort guess from the file name; Media3 sniffs the rest. */
+    private fun mimeTypeOf(uri: Uri): String {
+        val name = uri.lastPathSegment.orEmpty().lowercase()
+        return when {
+            name.endsWith(".ass") || name.endsWith(".ssa") -> MimeTypes.TEXT_SSA
+            name.endsWith(".vtt") -> MimeTypes.TEXT_VTT
+            name.endsWith(".ttml") || name.endsWith(".xml") -> MimeTypes.APPLICATION_TTML
+            else -> MimeTypes.APPLICATION_SUBRIP
+        }
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        intent.data?.let(::play)
+        intent.data?.let {
+            externalSubtitle = null
+            play(it)
+        }
     }
 
     override fun onStop() {
@@ -125,21 +330,17 @@ class PlayerActivity : ComponentActivity() {
         super.onDestroy()
     }
 
-    private fun play(uri: Uri) {
-        statusOverride = null
-        player.setMediaItem(MediaItem.fromUri(uri))
-        player.prepare()
-        player.play()
-    }
-
     /** Set by Diagnose and the unsupported banner; cleared when a video starts. */
     private var statusOverride: String? = null
 
     private fun renderStatus(status: FrameInterpolationStatus) {
         val override = statusOverride
         val line = buildString {
-            append("Smooth motion: ")
-            append(status.describe())
+            append("补帧: ")
+            append(describeZh(status))
+            if (player.playbackParameters.speed != 1f) {
+                append(" · ${player.playbackParameters.speed}x")
+            }
             if (override != null) {
                 append('\n')
                 append(override)
@@ -147,7 +348,36 @@ class PlayerActivity : ComponentActivity() {
         }
         binding.statusText.text = line
     }
+
+    private fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
+}
+
+/**
+ * Chinese rendering of [FrameInterpolationStatus]. The library's own
+ * `describe()` is English; the fields it exposes are enough to say the same
+ * thing here.
+ */
+private fun describeZh(status: FrameInterpolationStatus): String = when (status) {
+    FrameInterpolationStatus.Disabled -> "关闭"
+    FrameInterpolationStatus.NeedsRestart -> "需重建播放器后生效"
+    FrameInterpolationStatus.Measuring -> "正在测量片源"
+    is FrameInterpolationStatus.Active -> buildString {
+        append("$sourceFps → $outputFps fps")
+        when (limit) {
+            FrameInterpolationStatus.RateLimit.RESOLUTION -> append("（受画面尺寸限制，低于 $targetFps）")
+            FrameInterpolationStatus.RateLimit.SCREEN -> append("（屏幕锁在 $targetFps 以下）")
+            FrameInterpolationStatus.RateLimit.NONE -> Unit
+        }
+    }
+    is FrameInterpolationStatus.NotNeeded -> "不需要：片源已是 $playingFps fps"
+    FrameInterpolationStatus.Live -> "暂停：直播流"
+    FrameInterpolationStatus.Hdr -> "暂停：HDR 片源"
+    FrameInterpolationStatus.Hot -> "暂停：手机过热"
+    FrameInterpolationStatus.BatterySaver -> "暂停：省电模式"
+    FrameInterpolationStatus.CannotKeepUp -> "暂停：这台手机跟不上这个画质"
+    FrameInterpolationStatus.Unsupported -> "这台手机的 GPU 不支持"
 }
 
 private const val KEY_ENABLED = "smoothMotionEnabled"
 private const val KEY_LAST_URI = "lastUri"
+private const val KEY_RESIZE = "resizeMode"
