@@ -1,102 +1,124 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<!--
+  The player fills the screen; the panel floats over it.
+
+  It used to be a vertical LinearLayout with the panel underneath, which was
+  fine in portrait but in landscape it pushed the video into the top part of
+  the screen instead of letting it fill the window. As an overlay the video
+  always gets the whole surface, and the panel can be hidden in landscape.
+-->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#FF000000"
-    android:orientation="vertical">
+    android:background="#FF000000">
 
     <androidx.media3.ui.PlayerView
         android:id="@+id/playerView"
         android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"
+        android:layout_height="match_parent"
         android:background="#FF000000"
         app:resize_mode="fit"
         app:show_buffering="when_playing"
         app:show_subtitle_button="true"
         app:use_controller="true" />
 
-    <TextView
-        android:id="@+id/statusText"
+    <!-- Scrim so the status line stays readable over bright video. -->
+    <View
+        android:id="@+id/panelScrim"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:paddingHorizontal="16dp"
-        android:paddingTop="6dp"
-        android:paddingBottom="2dp"
-        android:text="@string/status_idle"
-        android:textColor="#FFFFFFFF"
-        android:textSize="12sp" />
+        android:layout_gravity="bottom"
+        android:background="#B3000000" />
 
-    <HorizontalScrollView
+    <LinearLayout
+        android:id="@+id/panel"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:orientation="vertical"
         android:paddingHorizontal="8dp"
-        android:scrollbars="none">
+        android:paddingTop="4dp"
+        android:paddingBottom="6dp">
 
-        <LinearLayout
-            android:layout_width="wrap_content"
+        <TextView
+            android:id="@+id/statusText"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
+            android:paddingHorizontal="8dp"
+            android:text="@string/status_idle"
+            android:textColor="#FFFFFFFF"
+            android:textSize="12sp" />
 
-            <Switch
-                android:id="@+id/smoothSwitch"
+        <HorizontalScrollView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:scrollbars="none">
+
+            <LinearLayout
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:paddingEnd="8dp"
-                android:text="@string/smooth_motion"
-                android:textColor="#FFFFFFFF" />
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
 
-            <Button
-                android:id="@+id/pickButton"
-                style="?android:attr/buttonStyleSmall"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/pick_video" />
+                <Switch
+                    android:id="@+id/smoothSwitch"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:paddingEnd="8dp"
+                    android:text="@string/smooth_motion"
+                    android:textColor="#FFFFFFFF" />
 
-            <Button
-                android:id="@+id/subtitleButton"
-                style="?android:attr/buttonStyleSmall"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/subtitle" />
+                <Button
+                    android:id="@+id/pickButton"
+                    style="?android:attr/buttonStyleSmall"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/pick_video" />
 
-            <Button
-                android:id="@+id/audioButton"
-                style="?android:attr/buttonStyleSmall"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/audio_track" />
+                <Button
+                    android:id="@+id/subtitleButton"
+                    style="?android:attr/buttonStyleSmall"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/subtitle" />
 
-            <Button
-                android:id="@+id/speedButton"
-                style="?android:attr/buttonStyleSmall"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/speed" />
-            <Button
-                android:id="@+id/resizeButton"
-                style="?android:attr/buttonStyleSmall"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/resize_mode" />
+                <Button
+                    android:id="@+id/audioButton"
+                    style="?android:attr/buttonStyleSmall"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/audio_track" />
 
-            <Button
-                android:id="@+id/orientationButton"
-                style="?android:attr/buttonStyleSmall"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/orientation" />
+                <Button
+                    android:id="@+id/speedButton"
+                    style="?android:attr/buttonStyleSmall"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/speed" />
 
+                <Button
+                    android:id="@+id/resizeButton"
+                    style="?android:attr/buttonStyleSmall"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/resize_mode" />
 
-            <Button
-                android:id="@+id/diagnoseButton"
-                style="?android:attr/buttonStyleSmall"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/diagnose" />
-        </LinearLayout>
-    </HorizontalScrollView>
+                <Button
+                    android:id="@+id/orientationButton"
+                    style="?android:attr/buttonStyleSmall"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/orientation" />
 
-</LinearLayout>
+                <Button
+                    android:id="@+id/diagnoseButton"
+                    style="?android:attr/buttonStyleSmall"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/diagnose" />
+            </LinearLayout>
+        </HorizontalScrollView>
+    </LinearLayout>
+
+</FrameLayout>

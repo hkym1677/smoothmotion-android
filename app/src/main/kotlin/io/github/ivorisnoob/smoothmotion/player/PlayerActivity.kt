@@ -22,6 +22,7 @@ import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
 import io.github.ivorisnoob.smoothmotion.media3.FrameInterpolationStatus
 import io.github.ivorisnoob.smoothmotion.media3.SmoothMotion
 import io.github.ivorisnoob.smoothmotion.media3.SmoothMotionConfig
@@ -103,6 +104,12 @@ class PlayerActivity : ComponentActivity() {
         binding.playerView.player = player
         binding.playerView.bindSmoothMotion(smoothMotion)
 
+        // The panel floats over the video, so in landscape it must move out of
+        // the way when the controller auto-hides.
+        binding.playerView.setControllerVisibilityListener(
+            PlayerView.ControllerVisibilityListener { updatePanelVisibility() }
+        )
+
         setUpControls()
 
         smoothMotion.addListener(object : SmoothMotion.Listener {
@@ -161,6 +168,7 @@ class PlayerActivity : ComponentActivity() {
             persist = false,
         )
         updateSystemBars()
+        updatePanelVisibility()
     }
 
     // ---- Subtitles -------------------------------------------------------
@@ -362,9 +370,23 @@ class PlayerActivity : ComponentActivity() {
         }
     }
 
+    /**
+     * In landscape the panel would sit on top of the picture, so it follows
+     * the player's own controller instead: it appears when the controller is
+     * shown and hides with it. In portrait it is always up, since it is the
+     * only way to reach the buttons.
+     */
+    private fun updatePanelVisibility() {
+        val landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val visible = !landscape || playerView.isControllerVisible
+        binding.panel.visibility = if (visible) View.VISIBLE else View.GONE
+        binding.panelScrim.visibility = if (visible && landscape) View.VISIBLE else View.GONE
+    }
+
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         updateSystemBars()
+        updatePanelVisibility()
         // The surface changes size here. SmoothMotion redraws a paused frame on
         // its own (docs/TRAPS.md, "A paused frame after a surface change"), so
         // nothing else is needed.
