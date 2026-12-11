@@ -378,7 +378,7 @@ class PlayerActivity : ComponentActivity() {
      */
     private fun updatePanelVisibility() {
         val landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-        val visible = !landscape || playerView.isControllerVisible
+        val visible = !landscape || binding.playerView.isControllerVisible
         binding.panel.visibility = if (visible) View.VISIBLE else View.GONE
         binding.panelScrim.visibility = if (visible && landscape) View.VISIBLE else View.GONE
     }
