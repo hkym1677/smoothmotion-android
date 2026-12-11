@@ -107,7 +107,12 @@ class PlayerActivity : ComponentActivity() {
         // The panel floats over the video, so in landscape it must move out of
         // the way when the controller auto-hides.
         binding.playerView.setControllerVisibilityListener(
-            PlayerView.ControllerVisibilityListener { updatePanelVisibility() }
+            PlayerView.ControllerVisibilityListener { visibility ->
+                // PlayerView has no isControllerVisible() in Media3 1.11, so
+                // the listener's own argument is the source of truth.
+                controllerVisible = visibility == View.VISIBLE
+                updatePanelVisibility()
+            }
         )
 
         setUpControls()
@@ -378,7 +383,7 @@ class PlayerActivity : ComponentActivity() {
      */
     private fun updatePanelVisibility() {
         val landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-        val visible = !landscape || binding.playerView.isControllerVisible
+        val visible = !landscape || controllerVisible
         binding.panel.visibility = if (visible) View.VISIBLE else View.GONE
         binding.panelScrim.visibility = if (visible && landscape) View.VISIBLE else View.GONE
     }
@@ -450,6 +455,9 @@ class PlayerActivity : ComponentActivity() {
         player.release()
         super.onDestroy()
     }
+
+    /** Whether the player's own controller is on screen; the panel follows it in landscape. */
+    private var controllerVisible = true
 
     /** Set by Diagnose and the unsupported banner; cleared when a video starts. */
     private var statusOverride: String? = null
