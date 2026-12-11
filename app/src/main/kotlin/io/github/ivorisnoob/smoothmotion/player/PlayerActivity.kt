@@ -246,6 +246,9 @@ class PlayerActivity : ComponentActivity() {
                 // keeps outputting at the screen rate and simply gets more or
                 // fewer source frames per second to work from.
                 player.setPlaybackSpeed(speed)
+                // setPlaybackSpeed fires no status change, so repaint here or
+                // the speed suffix on the status line goes stale.
+                renderStatus(smoothMotion.status.value)
                 toast("${speed}x")
             }
             .show()
