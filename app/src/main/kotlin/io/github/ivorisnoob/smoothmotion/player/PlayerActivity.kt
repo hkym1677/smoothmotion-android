@@ -7,10 +7,13 @@ import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
+import android.widget.SeekBar
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
@@ -18,11 +21,11 @@ import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
+import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
-import androidx.media3.ui.PlayerView
 import io.github.ivorisnoob.smoothmotion.media3.FrameInterpolationStatus
 import io.github.ivorisnoob.smoothmotion.media3.SmoothMotion
 import io.github.ivorisnoob.smoothmotion.media3.SmoothMotionConfig
@@ -31,9 +34,10 @@ import io.github.ivorisnoob.smoothmotion.ui.bindSmoothMotion
 import io.github.ivorisnoob.smoothmotion.ui.unbindSmoothMotion
 
 /**
- * A local video player built around Smooth motion.
+ * A local video player built around Smooth motion, with its own XPlayer-style
+ * chrome.
  *
- * The integration order is the whole story (docs/TRAPS.md):
+ * The Smooth motion integration order is the whole story (docs/TRAPS.md):
  *
  * 1. `ExoPlayer.Builder(...).build()`
  * 2. `SmoothMotion.install(...)` — before the first `prepare()`, on the main thread
@@ -43,6 +47,10 @@ import io.github.ivorisnoob.smoothmotion.ui.unbindSmoothMotion
  * With the effect installed `player.videoSize` stays 0x0 forever, so nothing
  * here reads it; the picture's shape comes from `smoothMotion.videoAspectRatio`
  * through `bindSmoothMotion`.
+ *
+ * The UI is drawn by this layout, not by PlayerView: `use_controller=false` in
+ * the XML, and the seek bar and transport buttons below are ours. Media3's own
+ * controller drew at the bottom, which is where our chrome also wants to be.
  */
 @OptIn(UnstableApi::class)
 class PlayerActivity : ComponentActivity() {
@@ -52,12 +60,19 @@ class PlayerActivity : ComponentActivity() {
     private lateinit var smoothMotion: SmoothMotion
 
     private val preferences by lazy { getSharedPreferences("player", MODE_PRIVATE) }
+    private val ui = Handler(Looper.getMainLooper())
 
     /** The video now playing, kept so a subtitle picked later can be attached to it. */
     private var currentVideo: Uri? = null
 
     /** An external subtitle picked by hand; null means "whatever is inside the file". */
     private var externalSubtitle: Uri? = null
+
+    /** True while the chrome is on screen. */
+    private var chromeVisible = true
+
+    /** True while the user drags the seek bar, so playback updates do not fight them. */
+    private var scrubbing = false
 
     private val pickVideo = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -104,11 +119,8 @@ class PlayerActivity : ComponentActivity() {
         binding.playerView.player = player
         binding.playerView.bindSmoothMotion(smoothMotion)
 
-        // The panel sits at the top, clear of PlayerView's bottom controller, so it
-        // needs no visibility tracking at all.
-        binding.panel.visibility = View.VISIBLE
-
         setUpControls()
+        setUpPlayerListener()
 
         smoothMotion.addListener(object : SmoothMotion.Listener {
             override fun onStatusChanged(status: FrameInterpolationStatus) {
@@ -124,19 +136,47 @@ class PlayerActivity : ComponentActivity() {
     }
 
     private fun setUpControls() {
-        binding.pickButton.setOnClickListener { pickVideo.launch(arrayOf("video/*")) }
+        binding.backButton.setOnClickListener { finish() }
 
-        binding.frameRateButton.setOnClickListener { showFrameRateMenu() }
+        binding.pickTool.setOnClickListener { pickVideo.launch(arrayOf("video/*")) }
+        binding.frameRateTool.setOnClickListener { showFrameRateMenu() }
+        binding.speedTool.setOnClickListener { showSpeedMenu() }
+        binding.resizeTool.setOnClickListener { showResizeMenu() }
+        binding.subtitleTool.setOnClickListener { showSubtitleMenu() }
+        binding.audioTool.setOnClickListener { showAudioMenu() }
+        binding.orientationTool.setOnClickListener { showOrientationMenu() }
+        binding.moreTool.setOnClickListener { showMoreMenu() }
 
-        binding.speedButton.setOnClickListener { showSpeedMenu() }
+        binding.playPauseButton.setOnClickListener { togglePlayPause() }
+        binding.rewindButton.setOnClickListener { seekBy(-SEEK_STEP_MS) }
+        binding.forwardButton.setOnClickListener { seekBy(SEEK_STEP_MS) }
+        // Single-item playlist, so prev/next restart or jump to the end; that is
+        // still what a user expects from these buttons on a one-file player.
+        binding.prevButton.setOnClickListener { player.seekTo(0) }
+        binding.nextButton.setOnClickListener { player.seekTo(player.duration) }
 
-        binding.resizeButton.setOnClickListener { showResizeMenu() }
+        binding.seekBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) {
+                if (fromUser) {
+                    binding.positionText.text = formatTime(progress.toLong())
+                }
+            }
 
-        binding.subtitleButton.setOnClickListener { showSubtitleMenu() }
+            override fun onStartTrackingTouch(bar: SeekBar) {
+                scrubbing = true
+                // Do not let the chrome vanish while a finger is on the bar.
+                ui.removeCallbacks(hideChrome)
+            }
 
-        binding.audioButton.setOnClickListener { showAudioMenu() }
+            override fun onStopTrackingTouch(bar: SeekBar) {
+                player.seekTo(bar.progress.toLong())
+                scrubbing = false
+                scheduleHide()
+            }
+        })
 
-        binding.moreButton.setOnClickListener { showMoreMenu() }
+        // Tapping the video toggles the chrome, like every other player.
+        binding.root.setOnClickListener { toggleChrome() }
 
         if (!smoothMotion.isSupported) {
             statusOverride = getString(R.string.unsupported_gpu)
@@ -149,41 +189,91 @@ class PlayerActivity : ComponentActivity() {
         binding.playerView.resizeMode =
             preferences.getInt(KEY_RESIZE, AspectRatioFrameLayout.RESIZE_MODE_FIT)
 
-        // Restore the saved orientation. Default to sensor-landscape-friendly
-        // "unspecified" so the system switch decides, but the menu is one tap away.
+        // Restore the saved orientation.
         applyOrientation(
             preferences.getInt(KEY_ORIENTATION, ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED),
             persist = false,
         )
         updateSystemBars()
-        updatePanelVisibility()
+        applyOrientationLayout()
+    }
+
+    private fun setUpPlayerListener() {
+        player.addListener(object : Player.Listener {
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                binding.playPauseButton.setImageResource(
+                    if (isPlaying) R.drawable.ic_pause else R.drawable.ic_play
+                )
+                if (isPlaying) scheduleHide() else ui.removeCallbacks(hideChrome)
+            }
+
+            override fun onPlaybackStateChanged(state: Int) {
+                if (state == Player.STATE_READY) {
+                    binding.durationText.text = formatTime(player.duration)
+                    binding.seekBar.max = player.duration.toInt().coerceAtLeast(0)
+                }
+                if (state == Player.STATE_ENDED) showChrome()
+            }
+        })
+        // One ticker drives both the position label and the bar; a listener on
+        // the player would not fire often enough to look smooth.
+        ui.post(object : Runnable {
+            override fun run() {
+                if (!scrubbing && player.isPlaying) {
+                    val position = player.currentPosition
+                    binding.positionText.text = formatTime(position)
+                    binding.seekBar.progress = position.toInt()
+                }
+                ui.postDelayed(this, PROGRESS_INTERVAL_MS)
+            }
+        })
+    }
+
+    // ---- Chrome visibility ----------------------------------------------
+
+    private val hideChrome = Runnable { if (player.isPlaying && !scrubbing) setChromeVisible(false) }
+
+    private fun scheduleHide() {
+        ui.removeCallbacks(hideChrome)
+        if (player.isPlaying) ui.postDelayed(hideChrome, CHROME_TIMEOUT_MS)
+    }
+
+    private fun toggleChrome() = setChromeVisible(!chromeVisible)
+
+    private fun showChrome() = setChromeVisible(true)
+
+    private fun setChromeVisible(visible: Boolean) {
+        chromeVisible = visible
+        binding.chrome.visibility = if (visible) View.VISIBLE else View.GONE
+        // The dim scrim only makes sense while the controls are up.
+        binding.root.setBackgroundColor(if (visible) 0x00000000 else 0xFF000000.toInt())
+        if (visible) {
+            scheduleHide()
+        } else {
+            ui.removeCallbacks(hideChrome)
+        }
     }
 
     // ---- Frame rate ------------------------------------------------------
 
     /**
      * The output cap. 48 is deliberately absent: the engine's
-     * [io.github.ivorisnoob.smoothmotion.core.FrameInterpolationPolicy]
-     * accepts only 60..120 and throws outside it. The actual output is the
-     * lower of this and what the screen offers, so on a 60 Hz phone every
-     * choice above 60 lands on 60.
+     * `FrameInterpolationPolicy` accepts only 60..120 and throws outside it.
+     * The actual output is the lower of this and what the screen offers, so on
+     * a 60 Hz phone every choice above 60 lands on 60.
      */
     private fun showFrameRateMenu() {
         val rates = intArrayOf(60, 90, 120)
-        val labels = arrayOf(
-            "60 fps",
-            "90 fps",
-            "120 fps",
-        )
+        val labels = arrayOf("60 fps", "90 fps", "120 fps")
         val current = rates.indexOf(smoothMotion.maxFps).coerceAtLeast(0)
-        val screenHz = currentScreenHz()
         showDimless {
-            setTitle("目标帧率（屏幕 ${screenHz}Hz）")
+            setTitle("目标帧率（屏幕 ${currentScreenHz()}Hz）")
             setSingleChoiceItems(labels, current) { dialog, which ->
                 smoothMotion.maxFps = rates[which]
                 preferences.edit().putInt(KEY_MAX_FPS, rates[which]).apply()
                 dialog.dismiss()
                 renderStatus(smoothMotion.status.value)
+                updateToolLabels()
             }
         }
     }
@@ -200,13 +290,15 @@ class PlayerActivity : ComponentActivity() {
     // ---- More ------------------------------------------------------------
 
     private fun showMoreMenu() {
-        val items = arrayOf("屏幕方向", "补帧开关", "诊断")
+        val items = arrayOf(
+            if (smoothMotion.enabled) "关闭补帧" else "开启补帧",
+            "诊断",
+        )
         showDimless {
             setTitle(R.string.more)
             setItems(items) { _, which ->
                 when (which) {
-                    0 -> showOrientationMenu()
-                    1 -> toggleSmoothMotion()
+                    0 -> toggleSmoothMotion()
                     else -> {
                         statusOverride = SmoothMotion.diagnose(this@PlayerActivity)
                         renderStatus(smoothMotion.status.value)
@@ -226,36 +318,6 @@ class PlayerActivity : ComponentActivity() {
         preferences.edit().putBoolean(KEY_ENABLED, next).apply()
         renderStatus(smoothMotion.status.value)
         toast(if (next) "补帧已开启" else "补帧已关闭")
-    }
-
-    /**
-     * Shows a menu dialog with no dim behind it.
-     *
-     * The stock [AlertDialog] sets [WindowManager.LayoutParams.FLAG_DIM_BEHIND]
-     * with a 0.6 dim amount, which darkens the whole window — that is what
-     * made the picture look black while a menu was open. The flag is cleared
-     * both before and after show(), because the window attributes are applied
-     * lazily on some ROMs.
-     */
-    private fun showDimless(build: AlertDialog.Builder.() -> Unit) {
-        val dialog = AlertDialog.Builder(this).apply(build).create()
-        dialog.setOnShowListener { undim(dialog) }
-        dialog.show()
-        undim(dialog)
-    }
-
-    /**
-     * Removes the window dim that makes the video look black behind a menu.
-     *
-     * Only [WindowManager.LayoutParams.FLAG_DIM_BEHIND] is cleared; the dialog
-     * keeps its own background, so it still reads as a card rather than
-     * floating text.
-     */
-    private fun undim(dialog: AlertDialog) {
-        dialog.window?.let { w ->
-            w.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-            w.setDimAmount(0f)
-        }
     }
 
     // ---- Subtitles -------------------------------------------------------
@@ -279,10 +341,7 @@ class PlayerActivity : ComponentActivity() {
                             .build()
                     }
                     1 -> pickSubtitle.launch(arrayOf("*/*"))
-                    else -> {
-                        val index = which - 2
-                        selectEmbeddedSubtitle(index)
-                    }
+                    else -> selectEmbeddedSubtitle(which - 2)
                 }
             }
         }
@@ -294,8 +353,6 @@ class PlayerActivity : ComponentActivity() {
             .flatMap { group ->
                 (0 until group.length).map { i ->
                     val format = group.getTrackFormat(i)
-                    // label is CharSequence?, language String?: toString() keeps
-                    // the elvis chain typed as List<String>.
                     (format.label ?: format.language ?: "Track ${i + 1}").toString()
                 }
             }
@@ -328,7 +385,6 @@ class PlayerActivity : ComponentActivity() {
         showDimless {
             setTitle(R.string.audio_track)
             setItems(names.toTypedArray()) { _, which ->
-                // Map the flat index back to its group.
                 var remaining = which
                 for (group in groups) {
                     if (remaining < group.length) {
@@ -357,10 +413,9 @@ class PlayerActivity : ComponentActivity() {
                 // keeps outputting at the screen rate and simply gets more or
                 // fewer source frames per second to work from.
                 player.setPlaybackSpeed(speed)
-                // setPlaybackSpeed fires no status change, so repaint here or
-                // the speed suffix on the status line goes stale.
+                // setPlaybackSpeed fires no status change, so repaint here.
                 renderStatus(smoothMotion.status.value)
-                toast("${speed}x")
+                updateToolLabels()
             }
         }
     }
@@ -390,7 +445,7 @@ class PlayerActivity : ComponentActivity() {
     // ---- Orientation -----------------------------------------------------
 
     /**
-     * A video player has to drive its own orientation: [android:configChanges]
+     * A video player has to drive its own orientation: `android:configChanges`
      * only stops the Activity being rebuilt, it does not make the window
      * rotate. Without this the picture stays portrait whenever the system's
      * auto-rotate switch is off, which is the default on many phones.
@@ -398,8 +453,8 @@ class PlayerActivity : ComponentActivity() {
     private fun showOrientationMenu() {
         val labels = arrayOf("自动旋转", "强制横屏", "强制竖屏")
         val current = when (requestedOrientation) {
-            ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE -> 1
-            ActivityInfo.SCREEN_ORIENTATION_PORTRAIT -> 2
+            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE -> 1
+            ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT -> 2
             else -> 0
         }
         showDimless {
@@ -414,6 +469,7 @@ class PlayerActivity : ComponentActivity() {
                     persist = true,
                 )
                 dialog.dismiss()
+                updateToolLabels()
             }
         }
     }
@@ -426,8 +482,7 @@ class PlayerActivity : ComponentActivity() {
     }
 
     /**
-     * Hides the system bars in landscape and shows them in portrait. The
-     * video's own controller stays available either way.
+     * Hides the system bars in landscape and shows them in portrait.
      */
     private fun updateSystemBars() {
         val landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
@@ -458,31 +513,65 @@ class PlayerActivity : ComponentActivity() {
     }
 
     /**
-     * The panel sits at the top, where PlayerView draws nothing, so it no
-     * longer has to dodge the controller: it stays up in both orientations.
+     * Landscape vs portrait tweaks.
      *
-     * It used to follow the controller's visibility while sitting at the
-     * bottom, which put it on top of the play buttons, the seek bar and the
-     * time codes — those showed through the translucent card.
+     * Landscape has far less vertical room, so the tool row is tightened and
+     * the chrome starts hidden: the picture gets the whole screen, and a tap
+     * brings the controls back. Portrait keeps the chrome up, because that is
+     * the only way to reach the buttons on a tall, mostly-empty screen.
      */
-    private fun updatePanelVisibility() {
-        binding.panel.visibility = View.VISIBLE
+    private fun applyOrientationLayout() {
+        val landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val density = resources.displayMetrics.density
+        val iconSize = ((if (landscape) 42 else 48) * density).toInt()
+        val iconPad = ((if (landscape) 11 else 13) * density).toInt()
+        // Walk every tool cell and resize its icon: landscape has much less
+        // vertical room, so the discs shrink a little there.
+        val row = binding.toolRow
+        for (i in 0 until row.childCount) {
+            val cell = row.getChildAt(i) as? android.view.ViewGroup ?: continue
+            val icon = cell.getChildAt(0) ?: continue
+            icon.layoutParams = icon.layoutParams.apply {
+                width = iconSize
+                height = iconSize
+            }
+            icon.setPadding(iconPad, iconPad, iconPad, iconPad)
+        }
+        row.requestLayout()
+
+        if (landscape) {
+            setChromeVisible(false)
+        } else {
+            setChromeVisible(true)
+        }
+        updateToolLabels()
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         updateSystemBars()
-        updatePanelVisibility()
+        applyOrientationLayout()
         // The surface changes size here. SmoothMotion redraws a paused frame on
-        // its own (docs/TRAPS.md, "A paused frame after a surface change"), so
-        // nothing else is needed.
+        // its own (docs/TRAPS.md, "A paused frame after a surface change").
     }
 
     // ---- Playback --------------------------------------------------------
 
+    private fun togglePlayPause() {
+        if (player.isPlaying) player.pause() else player.play()
+    }
+
+    private fun seekBy(deltaMs: Long) {
+        val target = (player.currentPosition + deltaMs).coerceIn(0, player.duration.coerceAtLeast(0))
+        player.seekTo(target)
+        binding.positionText.text = formatTime(target)
+        scheduleHide()
+    }
+
     private fun play(uri: Uri) {
         currentVideo = uri
         statusOverride = null
+        binding.titleText.text = uri.lastPathSegment?.substringAfterLast('/') ?: getString(R.string.app_name)
         val item = MediaItem.Builder()
             .setUri(uri)
             .apply {
@@ -502,6 +591,7 @@ class PlayerActivity : ComponentActivity() {
         player.setMediaItem(item)
         player.prepare()
         player.play()
+        showChrome()
     }
 
     /** Best-effort guess from the file name; Media3 sniffs the rest. */
@@ -530,6 +620,7 @@ class PlayerActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        ui.removeCallbacksAndMessages(null)
         binding.playerView.unbindSmoothMotion()
         binding.playerView.player = null
         smoothMotion.release()
@@ -537,12 +628,35 @@ class PlayerActivity : ComponentActivity() {
         super.onDestroy()
     }
 
+    // ---- Dialogs and status ---------------------------------------------
+
+    /**
+     * Shows a menu dialog with no dim behind it.
+     *
+     * The stock [AlertDialog] sets [WindowManager.LayoutParams.FLAG_DIM_BEHIND]
+     * with a 0.6 dim amount, which darkens the whole window — that is what
+     * made the picture look black while a menu was open.
+     */
+    private fun showDimless(build: AlertDialog.Builder.() -> Unit) {
+        val dialog = AlertDialog.Builder(this).apply(build).create()
+        dialog.setOnShowListener { undim(dialog) }
+        dialog.show()
+        undim(dialog)
+    }
+
+    private fun undim(dialog: AlertDialog) {
+        dialog.window?.let { w ->
+            w.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            w.setDimAmount(0f)
+        }
+    }
+
     /** Set by Diagnose and the unsupported banner; cleared when a video starts. */
     private var statusOverride: String? = null
 
     private fun renderStatus(status: FrameInterpolationStatus) {
         val override = statusOverride
-        val line = buildString {
+        binding.statusText.text = buildString {
             append("补帧: ")
             append(describeZh(status))
             if (player.playbackParameters.speed != 1f) {
@@ -553,10 +667,29 @@ class PlayerActivity : ComponentActivity() {
                 append(override)
             }
         }
-        binding.statusText.text = line
+    }
+
+    /** Keeps the tool labels showing the current values, XPlayer style. */
+    private fun updateToolLabels() {
+        binding.frameRateLabel.text = "${smoothMotion.maxFps}fps"
+        binding.speedLabel.text = "${player.playbackParameters.speed}x"
+        binding.orientationLabel.text = when (requestedOrientation) {
+            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE -> "横屏"
+            ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT -> "竖屏"
+            else -> "方向"
+        }
     }
 
     private fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
+
+    private fun formatTime(ms: Long): String {
+        if (ms <= 0) return "00:00"
+        val totalSeconds = ms / 1000
+        val h = totalSeconds / 3600
+        val m = (totalSeconds % 3600) / 60
+        val s = totalSeconds % 60
+        return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%02d:%02d".format(m, s)
+    }
 }
 
 /**
@@ -600,3 +733,7 @@ private const val KEY_MAX_FPS = "maxFps"
 
 /** The library's default cap (FrameInterpolationPolicy.MAX_TARGET_FPS). */
 private const val DEFAULT_MAX_FPS = 120
+
+private const val SEEK_STEP_MS = 10_000L
+private const val CHROME_TIMEOUT_MS = 3_500L
+private const val PROGRESS_INTERVAL_MS = 250L
