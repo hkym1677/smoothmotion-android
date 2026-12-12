@@ -615,9 +615,6 @@ class PlayerActivity : ComponentActivity() {
         } else {
             if (!screenLocked) setChromeVisible(true)
         }
-        // The lock button moves between portrait (one, bottom centre) and
-        // landscape (one per side).
-        if (screenLocked) updateLockButtons()
         updateToolLabels()
     }
 
