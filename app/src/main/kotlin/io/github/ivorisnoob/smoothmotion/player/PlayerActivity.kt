@@ -272,11 +272,52 @@ class PlayerActivity : ComponentActivity() {
 
     // ---- Chrome visibility ----------------------------------------------
 
-    private val hideChrome = Runnable { if (player.isPlaying && !scrubbing) setChromeVisible(false) }
+    /**
+     * True while a finger is down anywhere in the player. The idle timer must
+     * not fire during a gesture: holding the screen and dragging across the
+     * toolbar used to let the controls vanish mid-interaction, because the
+     * timer only knew about taps.
+     */
+    private var pointerDown = false
+
+    private val hideChrome = Runnable {
+        // Never hide while the user is still touching the screen.
+        if (player.isPlaying && !scrubbing && !pointerDown) setChromeVisible(false)
+    }
 
     private fun scheduleHide() {
         ui.removeCallbacks(hideChrome)
-        if (player.isPlaying) ui.postDelayed(hideChrome, CHROME_TIMEOUT_MS)
+        if (player.isPlaying && !pointerDown) ui.postDelayed(hideChrome, CHROME_TIMEOUT_MS)
+    }
+
+    /** Call on every ACTION_DOWN: holds the controls open. */
+    private fun onPointerDown() {
+        pointerDown = true
+        ui.removeCallbacks(hideChrome)
+    }
+
+    /** Call on every ACTION_UP / ACTION_CANCEL: restarts the idle timer. */
+    private fun onPointerUp() {
+        pointerDown = false
+        scheduleHide()
+    }
+
+    /**
+     * Sees every touch in the window before any view handles it, so a finger
+     * resting on the toolbar or dragging across it holds the controls open.
+     *
+     * A decor-view OnTouchListener is not enough: once a child consumes the
+     * down event the decor listener never sees the up, and `pointerDown` would
+     * stick at true. Dispatching here gives the full gesture either way, and
+     * the event is still forwarded to the normal handling.
+     */
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        when (ev.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN -> onPointerDown()
+            android.view.MotionEvent.ACTION_UP,
+            android.view.MotionEvent.ACTION_CANCEL -> onPointerUp()
+        }
+        return super.dispatchTouchEvent(ev)
     }
 
     private fun showChrome() = setChromeVisible(true)
