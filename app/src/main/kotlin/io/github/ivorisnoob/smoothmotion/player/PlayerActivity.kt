@@ -181,8 +181,29 @@ class PlayerActivity : ComponentActivity() {
             }
         })
 
-        // Tapping the video toggles the chrome, like every other player.
-        binding.root.setOnClickListener { toggleChrome() }
+        // Tapping the video toggles the chrome.
+        //
+        // Two surfaces are involved. When the chrome is hidden its container is
+        // GONE, so touches land on the root. When it is visible, the container
+        // covers everything and the empty middle band (chromeSpacer) takes the
+        // tap. Both fire on ACTION_UP, not on click: a click is dispatched as
+        // soon as the gesture is recognised, which would swallow the long-press
+        // the seek buttons need for fast playback.
+        binding.root.setOnTouchListener { view, event ->
+            if (event.action == android.view.MotionEvent.ACTION_UP && !chromeVisible) {
+                view.performClick()
+            }
+            false
+        }
+        binding.root.setOnClickListener { if (!chromeVisible) setChromeVisible(true) }
+
+        binding.chromeSpacer.setOnTouchListener { view, event ->
+            if (event.action == android.view.MotionEvent.ACTION_UP) {
+                view.performClick()
+            }
+            false
+        }
+        binding.chromeSpacer.setOnClickListener { setChromeVisible(false) }
 
         if (!smoothMotion.isSupported) {
             statusOverride = getString(R.string.unsupported_gpu)
@@ -244,15 +265,14 @@ class PlayerActivity : ComponentActivity() {
         if (player.isPlaying) ui.postDelayed(hideChrome, CHROME_TIMEOUT_MS)
     }
 
-    private fun toggleChrome() = setChromeVisible(!chromeVisible)
-
     private fun showChrome() = setChromeVisible(true)
 
     private fun setChromeVisible(visible: Boolean) {
         chromeVisible = visible
         binding.chrome.visibility = if (visible) View.VISIBLE else View.GONE
-        // The dim scrim only makes sense while the controls are up.
-        binding.root.setBackgroundColor(if (visible) 0x00000000 else 0xFF000000.toInt())
+        // No scrim on the root: the top and bottom bars carry their own
+        // gradients. Dimming the whole window here was what made the picture
+        // look dark whenever the controls came up.
         if (visible) {
             scheduleHide()
         } else {
@@ -617,6 +637,8 @@ class PlayerActivity : ComponentActivity() {
         boosting = true
         speedBeforeBoost = player.playbackParameters.speed
         player.setPlaybackSpeed(boostSpeed)
+        // Keep the controls up for the whole hold: if the idle timer fired
+        // mid-press the chrome would vanish under the finger.
         ui.removeCallbacks(hideChrome)
         toast("${boostSpeed}x 播放中")
     }
