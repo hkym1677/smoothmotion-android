@@ -473,7 +473,6 @@ class PlayerActivity : ComponentActivity() {
         val landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         val visible = !landscape || controllerVisible
         binding.panel.visibility = if (visible) View.VISIBLE else View.GONE
-        binding.panelScrim.visibility = if (visible && landscape) View.VISIBLE else View.GONE
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
