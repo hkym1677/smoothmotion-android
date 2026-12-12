@@ -1,11 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  The player fills the screen; the panel floats over it.
+  The player fills the window; the settings card floats over it.
 
-  It used to be a vertical LinearLayout with the panel underneath, which was
-  fine in portrait but in landscape it pushed the video into the top part of
-  the screen instead of letting it fill the window. As an overlay the video
-  always gets the whole surface, and the panel can be hidden in landscape.
+  The card is deliberately not a solid bottom bar: it is a rounded translucent
+  panel with a margin, so the video keeps showing around it. It used to be a
+  full-width opaque strip, which looked like the video was being pushed away.
 -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
@@ -23,36 +22,32 @@
         app:show_subtitle_button="true"
         app:use_controller="true" />
 
-    <!-- Scrim so the status line stays readable over bright video. -->
-    <View
-        android:id="@+id/panelScrim"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_gravity="bottom"
-        android:background="#B3000000" />
-
     <LinearLayout
         android:id="@+id/panel"
-        android:layout_width="match_parent"
+        android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_gravity="bottom"
+        android:layout_gravity="bottom|start"
+        android:layout_marginStart="12dp"
+        android:layout_marginEnd="12dp"
+        android:layout_marginBottom="12dp"
+        android:background="@drawable/bg_panel"
         android:orientation="vertical"
-        android:paddingHorizontal="8dp"
-        android:paddingTop="4dp"
-        android:paddingBottom="6dp">
+        android:paddingHorizontal="14dp"
+        android:paddingTop="10dp"
+        android:paddingBottom="12dp">
 
         <TextView
             android:id="@+id/statusText"
-            android:layout_width="match_parent"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:paddingHorizontal="8dp"
             android:text="@string/status_idle"
-            android:textColor="#FFFFFFFF"
+            android:textColor="#FF9BE7A0"
             android:textSize="12sp" />
 
         <HorizontalScrollView
-            android:layout_width="match_parent"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
             android:scrollbars="none">
 
             <LinearLayout
@@ -61,62 +56,88 @@
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
 
-                <Switch
-                    android:id="@+id/smoothSwitch"
+                <TextView
+                    android:id="@+id/frameRateButton"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:paddingEnd="8dp"
-                    android:text="@string/smooth_motion"
-                    android:textColor="#FFFFFFFF" />
+                    android:background="@drawable/bg_chip"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:paddingHorizontal="14dp"
+                    android:paddingVertical="8dp"
+                    android:text="@string/frame_rate"
+                    android:textColor="#FFFFFFFF"
+                    android:textSize="13sp" />
 
-                <Button
-                    android:id="@+id/pickButton"
-                    style="?android:attr/buttonStyleSmall"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="@string/pick_video" />
-
-                <Button
-                    android:id="@+id/subtitleButton"
-                    style="?android:attr/buttonStyleSmall"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="@string/subtitle" />
-
-                <Button
-                    android:id="@+id/audioButton"
-                    style="?android:attr/buttonStyleSmall"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="@string/audio_track" />
-
-                <Button
+                <TextView
                     android:id="@+id/speedButton"
-                    style="?android:attr/buttonStyleSmall"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="@string/speed" />
+                    android:layout_marginStart="8dp"
+                    android:background="@drawable/bg_chip"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:paddingHorizontal="14dp"
+                    android:paddingVertical="8dp"
+                    android:text="@string/speed"
+                    android:textColor="#FFFFFFFF"
+                    android:textSize="13sp" />
 
-                <Button
+                <TextView
                     android:id="@+id/resizeButton"
-                    style="?android:attr/buttonStyleSmall"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="@string/resize_mode" />
+                    android:layout_marginStart="8dp"
+                    android:background="@drawable/bg_chip"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:paddingHorizontal="14dp"
+                    android:paddingVertical="8dp"
+                    android:text="@string/resize_mode"
+                    android:textColor="#FFFFFFFF"
+                    android:textSize="13sp" />
 
-                <Button
-                    android:id="@+id/orientationButton"
-                    style="?android:attr/buttonStyleSmall"
+                <TextView
+                    android:id="@+id/subtitleButton"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="@string/orientation" />
+                    android:layout_marginStart="8dp"
+                    android:background="@drawable/bg_chip"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:paddingHorizontal="14dp"
+                    android:paddingVertical="8dp"
+                    android:text="@string/subtitle"
+                    android:textColor="#FFFFFFFF"
+                    android:textSize="13sp" />
 
-                <Button
-                    android:id="@+id/diagnoseButton"
-                    style="?android:attr/buttonStyleSmall"
+                <TextView
+                    android:id="@+id/audioButton"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="@string/diagnose" />
+                    android:layout_marginStart="8dp"
+                    android:background="@drawable/bg_chip"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:paddingHorizontal="14dp"
+                    android:paddingVertical="8dp"
+                    android:text="@string/audio_track"
+                    android:textColor="#FFFFFFFF"
+                    android:textSize="13sp" />
+
+                <TextView
+                    android:id="@+id/moreButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:background="@drawable/bg_chip"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:paddingHorizontal="14dp"
+                    android:paddingVertical="8dp"
+                    android:text="@string/more"
+                    android:textColor="#FFFFFFFF"
+                    android:textSize="13sp" />
             </LinearLayout>
         </HorizontalScrollView>
     </LinearLayout>

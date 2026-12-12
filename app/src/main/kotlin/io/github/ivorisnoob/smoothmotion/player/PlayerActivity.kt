@@ -130,41 +130,29 @@ class PlayerActivity : ComponentActivity() {
         (fromIntent ?: last)?.let(::play)
     }
 
-    private fun setUpControls() = with(binding) {
-        smoothSwitch.apply {
-            isChecked = smoothMotion.enabled
-            isEnabled = smoothMotion.isSupported
-            setOnCheckedChangeListener { _, checked ->
-                smoothMotion.enabled = checked
-                preferences.edit().putBoolean(KEY_ENABLED, checked).apply()
-            }
-        }
+    private fun setUpControls() {
+        binding.frameRateButton.setOnClickListener { showFrameRateMenu() }
 
-        pickButton.setOnClickListener { pickVideo.launch(arrayOf("video/*")) }
+        binding.speedButton.setOnClickListener { showSpeedMenu() }
 
-        subtitleButton.setOnClickListener { showSubtitleMenu() }
+        binding.resizeButton.setOnClickListener { showResizeMenu() }
 
-        audioButton.setOnClickListener { showAudioMenu() }
+        binding.subtitleButton.setOnClickListener { showSubtitleMenu() }
 
-        speedButton.setOnClickListener { showSpeedMenu() }
+        binding.audioButton.setOnClickListener { showAudioMenu() }
 
-        resizeButton.setOnClickListener { showResizeMenu() }
-
-        orientationButton.setOnClickListener { showOrientationMenu() }
-
-        diagnoseButton.setOnClickListener {
-            statusOverride = SmoothMotion.diagnose(this@PlayerActivity)
-            // Repaint now: the status flow only pushes on change, and diagnose
-            // usually runs while the status is steady.
-            renderStatus(smoothMotion.status.value)
-        }
+        binding.moreButton.setOnClickListener { showMoreMenu() }
 
         if (!smoothMotion.isSupported) {
             statusOverride = getString(R.string.unsupported_gpu)
         }
 
+        // Restore the saved frame-rate cap.
+        smoothMotion.maxFps = preferences.getInt(KEY_MAX_FPS, DEFAULT_MAX_FPS)
+
         // Start at the saved resize mode, defaulting to fit.
-        playerView.resizeMode = preferences.getInt(KEY_RESIZE, AspectRatioFrameLayout.RESIZE_MODE_FIT)
+        binding.playerView.resizeMode =
+            preferences.getInt(KEY_RESIZE, AspectRatioFrameLayout.RESIZE_MODE_FIT)
 
         // Restore the saved orientation. Default to sensor-landscape-friendly
         // "unspecified" so the system switch decides, but the menu is one tap away.
@@ -176,6 +164,106 @@ class PlayerActivity : ComponentActivity() {
         updatePanelVisibility()
     }
 
+    // ---- Frame rate ------------------------------------------------------
+
+    /**
+     * The output cap. 48 is deliberately absent: the engine's
+     * [io.github.ivorisnoob.smoothmotion.core.FrameInterpolationPolicy]
+     * accepts only 60..120 and throws outside it. The actual output is the
+     * lower of this and what the screen offers, so on a 60 Hz phone every
+     * choice above 60 lands on 60.
+     */
+    private fun showFrameRateMenu() {
+        val rates = intArrayOf(60, 90, 120)
+        val labels = arrayOf(
+            "60 fps",
+            "90 fps",
+            "120 fps",
+        )
+        val current = rates.indexOf(smoothMotion.maxFps).coerceAtLeast(0)
+        val screenHz = currentScreenHz()
+        showDimless {
+            setTitle("目标帧率（屏幕 ${screenHz}Hz）")
+            setSingleChoiceItems(labels, current) { dialog, which ->
+                smoothMotion.maxFps = rates[which]
+                preferences.edit().putInt(KEY_MAX_FPS, rates[which]).apply()
+                dialog.dismiss()
+                renderStatus(smoothMotion.status.value)
+            }
+        }
+    }
+
+    private fun currentScreenHz(): Int = runCatching {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            display?.refreshRate?.toInt() ?: 60
+        } else {
+            @Suppress("DEPRECATION")
+            windowManager.defaultDisplay.refreshRate.toInt()
+        }
+    }.getOrDefault(60)
+
+    // ---- More ------------------------------------------------------------
+
+    private fun showMoreMenu() {
+        val items = arrayOf("选视频", "屏幕方向", "补帧开关", "诊断")
+        showDimless {
+            setTitle(R.string.more)
+            setItems(items) { _, which ->
+                when (which) {
+                    0 -> pickVideo.launch(arrayOf("video/*"))
+                    1 -> showOrientationMenu()
+                    2 -> toggleSmoothMotion()
+                    else -> {
+                        statusOverride = SmoothMotion.diagnose(this@PlayerActivity)
+                        renderStatus(smoothMotion.status.value)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun toggleSmoothMotion() {
+        if (!smoothMotion.isSupported) {
+            toast(getString(R.string.unsupported_gpu))
+            return
+        }
+        val next = !smoothMotion.enabled
+        smoothMotion.enabled = next
+        preferences.edit().putBoolean(KEY_ENABLED, next).apply()
+        renderStatus(smoothMotion.status.value)
+        toast(if (next) "补帧已开启" else "补帧已关闭")
+    }
+
+    /**
+     * Shows a menu dialog with no dim behind it.
+     *
+     * The stock [AlertDialog] sets [WindowManager.LayoutParams.FLAG_DIM_BEHIND]
+     * with a 0.6 dim amount, which darkens the whole window — that is what
+     * made the picture look black while a menu was open. The flag is cleared
+     * both before and after show(), because the window attributes are applied
+     * lazily on some ROMs.
+     */
+    private fun showDimless(build: AlertDialog.Builder.() -> Unit) {
+        val dialog = AlertDialog.Builder(this).apply(build).create()
+        dialog.setOnShowListener { undim(dialog) }
+        dialog.show()
+        undim(dialog)
+    }
+
+    /**
+     * Removes the window dim that makes the video look black behind a menu.
+     *
+     * Only [WindowManager.LayoutParams.FLAG_DIM_BEHIND] is cleared; the dialog
+     * keeps its own background, so it still reads as a card rather than
+     * floating text.
+     */
+    private fun undim(dialog: AlertDialog) {
+        dialog.window?.let { w ->
+            w.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            w.setDimAmount(0f)
+        }
+    }
+
     // ---- Subtitles -------------------------------------------------------
 
     private fun showSubtitleMenu() {
@@ -185,9 +273,9 @@ class PlayerActivity : ComponentActivity() {
             add(getString(R.string.subtitle_pick_file))
             addAll(embedded)
         }
-        AlertDialog.Builder(this)
-            .setTitle(R.string.subtitle)
-            .setItems(items.toTypedArray()) { _, which ->
+        showDimless {
+            setTitle(R.string.subtitle)
+            setItems(items.toTypedArray()) { _, which ->
                 when (which) {
                     0 -> {
                         externalSubtitle = null
@@ -203,7 +291,7 @@ class PlayerActivity : ComponentActivity() {
                     }
                 }
             }
-            .show()
+        }
     }
 
     private fun embeddedSubtitleNames(): List<String> =
@@ -243,9 +331,9 @@ class PlayerActivity : ComponentActivity() {
                 (format.label ?: format.language ?: "Track ${i + 1}").toString()
             }
         }
-        AlertDialog.Builder(this)
-            .setTitle(R.string.audio_track)
-            .setItems(names.toTypedArray()) { _, which ->
+        showDimless {
+            setTitle(R.string.audio_track)
+            setItems(names.toTypedArray()) { _, which ->
                 // Map the flat index back to its group.
                 var remaining = which
                 for (group in groups) {
@@ -259,7 +347,7 @@ class PlayerActivity : ComponentActivity() {
                     remaining -= group.length
                 }
             }
-            .show()
+        }
     }
 
     // ---- Speed -----------------------------------------------------------
@@ -267,9 +355,9 @@ class PlayerActivity : ComponentActivity() {
     private fun showSpeedMenu() {
         val speeds = floatArrayOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f, 3f)
         val labels = speeds.map { if (it == 1f) "1x（正常）" else "${it}x" }
-        AlertDialog.Builder(this)
-            .setTitle(R.string.speed)
-            .setItems(labels.toTypedArray()) { _, which ->
+        showDimless {
+            setTitle(R.string.speed)
+            setItems(labels.toTypedArray()) { _, which ->
                 val speed = speeds[which]
                 // setPlaybackSpeed does not rebuild the player; Smooth motion
                 // keeps outputting at the screen rate and simply gets more or
@@ -280,7 +368,7 @@ class PlayerActivity : ComponentActivity() {
                 renderStatus(smoothMotion.status.value)
                 toast("${speed}x")
             }
-            .show()
+        }
     }
 
     // ---- Picture shape ---------------------------------------------------
@@ -295,14 +383,14 @@ class PlayerActivity : ComponentActivity() {
         )
         val labels = arrayOf("适应（保持比例）", "裁剪填满", "拉伸填满", "固定宽度", "固定高度")
         val current = modes.indexOf(binding.playerView.resizeMode).coerceAtLeast(0)
-        AlertDialog.Builder(this)
-            .setTitle(R.string.resize_mode)
-            .setSingleChoiceItems(labels, current) { dialog, which ->
+        showDimless {
+            setTitle(R.string.resize_mode)
+            setSingleChoiceItems(labels, current) { dialog, which ->
                 binding.playerView.resizeMode = modes[which]
                 preferences.edit().putInt(KEY_RESIZE, modes[which]).apply()
                 dialog.dismiss()
             }
-            .show()
+        }
     }
 
     // ---- Orientation -----------------------------------------------------
@@ -320,9 +408,9 @@ class PlayerActivity : ComponentActivity() {
             ActivityInfo.SCREEN_ORIENTATION_PORTRAIT -> 2
             else -> 0
         }
-        AlertDialog.Builder(this)
-            .setTitle("屏幕方向")
-            .setSingleChoiceItems(labels, current) { dialog, which ->
+        showDimless {
+            setTitle("屏幕方向")
+            setSingleChoiceItems(labels, current) { dialog, which ->
                 applyOrientation(
                     when (which) {
                         1 -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
@@ -333,7 +421,7 @@ class PlayerActivity : ComponentActivity() {
                 )
                 dialog.dismiss()
             }
-            .show()
+        }
     }
 
     private fun applyOrientation(orientation: Int, persist: Boolean) {
@@ -518,3 +606,7 @@ private const val KEY_ENABLED = "smoothMotionEnabled"
 private const val KEY_LAST_URI = "lastUri"
 private const val KEY_RESIZE = "resizeMode"
 private const val KEY_ORIENTATION = "orientation"
+private const val KEY_MAX_FPS = "maxFps"
+
+/** The library's default cap (FrameInterpolationPolicy.MAX_TARGET_FPS). */
+private const val DEFAULT_MAX_FPS = 120
