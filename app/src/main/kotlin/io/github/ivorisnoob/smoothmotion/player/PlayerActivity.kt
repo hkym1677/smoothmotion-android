@@ -321,10 +321,10 @@ class PlayerActivity : ComponentActivity() {
     private fun showSeekStepMenu() {
         val steps = intArrayOf(3, 5, 10, 15, 30)
         val labels = steps.map { "$it 秒" }
-        val current = steps.indexOf(seekStepMs / 1000).coerceAtLeast(0)
+        val current = steps.indexOf(seekStepMs.toInt() / 1000).coerceAtLeast(0)
         showDimless {
             setTitle("快进 / 快退秒数")
-            setSingleChoiceItems(labels, current) { dialog, which ->
+            setSingleChoiceItems(labels.toTypedArray(), current) { dialog, which ->
                 preferences.edit().putInt(KEY_SEEK_STEP, steps[which]).apply()
                 dialog.dismiss()
                 updateToolLabels()
@@ -338,7 +338,7 @@ class PlayerActivity : ComponentActivity() {
         val current = speeds.indexOfFirst { it == boostSpeed }.coerceAtLeast(0)
         showDimless {
             setTitle("长按倍速播放")
-            setSingleChoiceItems(labels, current) { dialog, which ->
+            setSingleChoiceItems(labels.toTypedArray(), current) { dialog, which ->
                 preferences.edit().putFloat(KEY_BOOST_SPEED, speeds[which]).apply()
                 dialog.dismiss()
                 updateToolLabels()
