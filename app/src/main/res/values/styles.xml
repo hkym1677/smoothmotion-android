@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <!-- A pill-shaped button in the floating panel. -->
+    <style name="PanelChip">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_marginEnd">8dp</item>
+        <item name="android:background">@drawable/bg_chip</item>
+        <item name="android:clickable">true</item>
+        <item name="android:focusable">true</item>
+        <item name="android:paddingHorizontal">14dp</item>
+        <item name="android:paddingVertical">8dp</item>
+        <item name="android:textColor">#FFFFFFFF</item>
+        <item name="android:textSize">13sp</item>
+    </style>
+
+    <!-- The one action a user needs before anything else: pick a video. -->
+    <style name="PanelChip.Accent">
+        <item name="android:background">@drawable/bg_chip_accent</item>
+        <item name="android:textColor">#FF0A0A0C</item>
+    </style>
+
+</resources>

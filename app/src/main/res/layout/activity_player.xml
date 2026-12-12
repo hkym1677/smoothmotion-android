@@ -1,10 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  The player fills the window; the settings card floats over it.
+  The player fills the window; the settings card floats at the TOP.
 
-  The card is deliberately not a solid bottom bar: it is a rounded translucent
-  panel with a margin, so the video keeps showing around it. It used to be a
-  full-width opaque strip, which looked like the video was being pushed away.
+  It is at the top on purpose: PlayerView's own controller lives at the
+  bottom (play buttons, seek bar, time codes, settings gear). A card at the
+  bottom overlapped all of that and let them bleed through. The top of a
+  video is where the title bar normally sits, so nothing collides there.
+
+  The chip row is a HorizontalScrollView that fills the width, so the chips
+  can never push each other off screen the way a wrap_content row did.
 -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
@@ -24,28 +28,29 @@
 
     <LinearLayout
         android:id="@+id/panel"
-        android:layout_width="wrap_content"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_gravity="bottom|start"
-        android:layout_marginStart="12dp"
-        android:layout_marginEnd="12dp"
-        android:layout_marginBottom="12dp"
+        android:layout_gravity="top"
+        android:layout_marginStart="10dp"
+        android:layout_marginTop="10dp"
+        android:layout_marginEnd="10dp"
         android:background="@drawable/bg_panel"
         android:orientation="vertical"
-        android:paddingHorizontal="14dp"
-        android:paddingTop="10dp"
-        android:paddingBottom="12dp">
+        android:paddingHorizontal="10dp"
+        android:paddingTop="8dp"
+        android:paddingBottom="10dp">
 
         <TextView
             android:id="@+id/statusText"
-            android:layout_width="wrap_content"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:paddingHorizontal="4dp"
             android:text="@string/status_idle"
             android:textColor="#FF9BE7A0"
             android:textSize="12sp" />
 
         <HorizontalScrollView
-            android:layout_width="wrap_content"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
             android:scrollbars="none">
@@ -56,88 +61,41 @@
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
 
+                <!-- First, so it can never be scrolled out of reach. -->
+                <TextView
+                    android:id="@+id/pickButton"
+                    style="@style/PanelChip.Accent"
+                    android:text="@string/pick_video" />
+
                 <TextView
                     android:id="@+id/frameRateButton"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:background="@drawable/bg_chip"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:paddingHorizontal="14dp"
-                    android:paddingVertical="8dp"
-                    android:text="@string/frame_rate"
-                    android:textColor="#FFFFFFFF"
-                    android:textSize="13sp" />
+                    style="@style/PanelChip"
+                    android:text="@string/frame_rate" />
 
                 <TextView
                     android:id="@+id/speedButton"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="8dp"
-                    android:background="@drawable/bg_chip"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:paddingHorizontal="14dp"
-                    android:paddingVertical="8dp"
-                    android:text="@string/speed"
-                    android:textColor="#FFFFFFFF"
-                    android:textSize="13sp" />
+                    style="@style/PanelChip"
+                    android:text="@string/speed" />
 
                 <TextView
                     android:id="@+id/resizeButton"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="8dp"
-                    android:background="@drawable/bg_chip"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:paddingHorizontal="14dp"
-                    android:paddingVertical="8dp"
-                    android:text="@string/resize_mode"
-                    android:textColor="#FFFFFFFF"
-                    android:textSize="13sp" />
+                    style="@style/PanelChip"
+                    android:text="@string/resize_mode" />
 
                 <TextView
                     android:id="@+id/subtitleButton"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="8dp"
-                    android:background="@drawable/bg_chip"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:paddingHorizontal="14dp"
-                    android:paddingVertical="8dp"
-                    android:text="@string/subtitle"
-                    android:textColor="#FFFFFFFF"
-                    android:textSize="13sp" />
+                    style="@style/PanelChip"
+                    android:text="@string/subtitle" />
 
                 <TextView
                     android:id="@+id/audioButton"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="8dp"
-                    android:background="@drawable/bg_chip"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:paddingHorizontal="14dp"
-                    android:paddingVertical="8dp"
-                    android:text="@string/audio_track"
-                    android:textColor="#FFFFFFFF"
-                    android:textSize="13sp" />
+                    style="@style/PanelChip"
+                    android:text="@string/audio_track" />
 
                 <TextView
                     android:id="@+id/moreButton"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="8dp"
-                    android:background="@drawable/bg_chip"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:paddingHorizontal="14dp"
-                    android:paddingVertical="8dp"
-                    android:text="@string/more"
-                    android:textColor="#FFFFFFFF"
-                    android:textSize="13sp" />
+                    style="@style/PanelChip"
+                    android:text="@string/more" />
             </LinearLayout>
         </HorizontalScrollView>
     </LinearLayout>

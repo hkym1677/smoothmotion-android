@@ -104,16 +104,9 @@ class PlayerActivity : ComponentActivity() {
         binding.playerView.player = player
         binding.playerView.bindSmoothMotion(smoothMotion)
 
-        // The panel floats over the video, so in landscape it must move out of
-        // the way when the controller auto-hides.
-        binding.playerView.setControllerVisibilityListener(
-            PlayerView.ControllerVisibilityListener { visibility ->
-                // PlayerView has no isControllerVisible() in Media3 1.11, so
-                // the listener's own argument is the source of truth.
-                controllerVisible = visibility == View.VISIBLE
-                updatePanelVisibility()
-            }
-        )
+        // The panel sits at the top, clear of PlayerView's bottom controller, so it
+        // needs no visibility tracking at all.
+        binding.panel.visibility = View.VISIBLE
 
         setUpControls()
 
@@ -131,6 +124,8 @@ class PlayerActivity : ComponentActivity() {
     }
 
     private fun setUpControls() {
+        binding.pickButton.setOnClickListener { pickVideo.launch(arrayOf("video/*")) }
+
         binding.frameRateButton.setOnClickListener { showFrameRateMenu() }
 
         binding.speedButton.setOnClickListener { showSpeedMenu() }
@@ -205,14 +200,13 @@ class PlayerActivity : ComponentActivity() {
     // ---- More ------------------------------------------------------------
 
     private fun showMoreMenu() {
-        val items = arrayOf("选视频", "屏幕方向", "补帧开关", "诊断")
+        val items = arrayOf("屏幕方向", "补帧开关", "诊断")
         showDimless {
             setTitle(R.string.more)
             setItems(items) { _, which ->
                 when (which) {
-                    0 -> pickVideo.launch(arrayOf("video/*"))
-                    1 -> showOrientationMenu()
-                    2 -> toggleSmoothMotion()
+                    0 -> showOrientationMenu()
+                    1 -> toggleSmoothMotion()
                     else -> {
                         statusOverride = SmoothMotion.diagnose(this@PlayerActivity)
                         renderStatus(smoothMotion.status.value)
@@ -464,15 +458,15 @@ class PlayerActivity : ComponentActivity() {
     }
 
     /**
-     * In landscape the panel would sit on top of the picture, so it follows
-     * the player's own controller instead: it appears when the controller is
-     * shown and hides with it. In portrait it is always up, since it is the
-     * only way to reach the buttons.
+     * The panel sits at the top, where PlayerView draws nothing, so it no
+     * longer has to dodge the controller: it stays up in both orientations.
+     *
+     * It used to follow the controller's visibility while sitting at the
+     * bottom, which put it on top of the play buttons, the seek bar and the
+     * time codes — those showed through the translucent card.
      */
     private fun updatePanelVisibility() {
-        val landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-        val visible = !landscape || controllerVisible
-        binding.panel.visibility = if (visible) View.VISIBLE else View.GONE
+        binding.panel.visibility = View.VISIBLE
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -542,9 +536,6 @@ class PlayerActivity : ComponentActivity() {
         player.release()
         super.onDestroy()
     }
-
-    /** Whether the player's own controller is on screen; the panel follows it in landscape. */
-    private var controllerVisible = true
 
     /** Set by Diagnose and the unsupported banner; cleared when a video starts. */
     private var statusOverride: String? = null
