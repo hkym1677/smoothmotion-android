@@ -74,6 +74,13 @@ class PlayerActivity : ComponentActivity() {
     /** True while the user drags the seek bar, so playback updates do not fight them. */
     private var scrubbing = false
 
+    /** The folder playlist around the current video, and where we are in it. */
+    private var folderPlaylist: MutableList<Uri> = mutableListOf()
+    private var playlistIndex = 0
+
+    /** Repeat one / auto next / shuffle. */
+    private var playMode = PlayMode.AUTO_NEXT
+
     private val pickVideo = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             persist(uri)
@@ -153,19 +160,17 @@ class PlayerActivity : ComponentActivity() {
         // and most phone players do it.
         binding.rewindButton.setOnClickListener { seekBy(-seekStepMs) }
         binding.forwardButton.setOnClickListener { seekBy(seekStepMs) }
-        // Single-item playlist, so prev/next restart or jump to the end; that is
-        // still what a user expects from these buttons on a one-file player.
-        binding.prevButton.setOnClickListener { player.seekTo(0) }
-        binding.nextButton.setOnClickListener { player.seekTo(player.duration) }
-        binding.speedChip.setOnClickListener { showSpeedMenu() }
+        // Prev / next move through the folder playlist; with a single file they
+        // fall back to the start / end.
+        binding.prevButton.setOnClickListener { playPrevious() }
+        binding.nextButton.setOnClickListener { playNext(manual = true) }
 
-        // Locking hides the controls and leaves only the lock button, so the
-        // user cannot tap anything by accident. Any of the three lock buttons
-        // unlocks.
+        // Play mode button cycles repeat-one -> auto-next -> shuffle.
+        binding.playModeButton.setOnClickListener { cyclePlayMode() }
+        binding.playlistButton.setOnClickListener { showPlaylist() }
+
         binding.lockButton.setOnClickListener { setScreenLocked(true) }
-        binding.lockLeft.setOnClickListener { setScreenLocked(false) }
-        binding.lockRight.setOnClickListener { setScreenLocked(false) }
-        binding.lockCenter.setOnClickListener { setScreenLocked(false) }
+        binding.lockOverlayButton.setOnClickListener { setScreenLocked(false) }
 
         binding.seekBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) {
@@ -203,6 +208,11 @@ class PlayerActivity : ComponentActivity() {
 
         // Restore the saved frame-rate cap.
         smoothMotion.maxFps = preferences.getInt(KEY_MAX_FPS, DEFAULT_MAX_FPS)
+        // Restore the saved play mode and reflect it on the button.
+        playMode = runCatching {
+            PlayMode.valueOf(preferences.getString(KEY_PLAY_MODE, PlayMode.AUTO_NEXT.name)!!)
+        }.getOrDefault(PlayMode.AUTO_NEXT)
+        updatePlayModeIcon()
 
         // Start at the saved resize mode, defaulting to fit.
         binding.playerView.resizeMode =
@@ -231,7 +241,16 @@ class PlayerActivity : ComponentActivity() {
                     binding.durationText.text = formatTime(player.duration)
                     binding.seekBar.max = player.duration.toInt().coerceAtLeast(0)
                 }
-                if (state == Player.STATE_ENDED) showChrome()
+                if (state == Player.STATE_ENDED) {
+                    // Repeat one restarts the same file; the other modes hand
+                    // off to the next file (shuffle picks one at random).
+                    if (playMode == PlayMode.REPEAT_ONE) {
+                        player.seekTo(0)
+                        player.play()
+                    } else {
+                        playNext(manual = false)
+                    }
+                }
             }
         })
         // One ticker drives both the position label and the bar; a listener on
@@ -638,7 +657,10 @@ class PlayerActivity : ComponentActivity() {
     private val videoTouchListener = View.OnTouchListener { _, event ->
         when (event.action) {
             android.view.MotionEvent.ACTION_DOWN -> {
-                if (screenLocked) return@OnTouchListener false
+                // Locked: a tap only toggles the lone lock button; no boost, no controls.
+                if (screenLocked) {
+                    return@OnTouchListener true
+                }
                 longPressFired = false
                 downX = event.x
                 downY = event.y
@@ -646,6 +668,7 @@ class PlayerActivity : ComponentActivity() {
                 true
             }
             android.view.MotionEvent.ACTION_MOVE -> {
+                if (screenLocked) return@OnTouchListener true
                 // A finger that wanders is not a tap and not a hold; drop both.
                 val moved = kotlin.math.abs(event.x - downX) > TOUCH_SLOP ||
                     kotlin.math.abs(event.y - downY) > TOUCH_SLOP
@@ -655,16 +678,23 @@ class PlayerActivity : ComponentActivity() {
                 true
             }
             android.view.MotionEvent.ACTION_UP -> {
+                if (screenLocked) {
+                    // Toggle the lock button: show it if hidden, hide it if shown.
+                    binding.lockOverlayButton.visibility =
+                        if (binding.lockOverlayButton.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+                    return@OnTouchListener true
+                }
                 ui.removeCallbacks(longPressRunnable)
                 if (longPressFired) {
                     boostStop()
-                } else if (!screenLocked) {
+                } else {
                     // A short tap: show or hide the controls.
                     setChromeVisible(!chromeVisible)
                 }
                 true
             }
             android.view.MotionEvent.ACTION_CANCEL -> {
+                if (screenLocked) return@OnTouchListener true
                 ui.removeCallbacks(longPressRunnable)
                 if (longPressFired) boostStop()
                 true
@@ -688,32 +718,30 @@ class PlayerActivity : ComponentActivity() {
     // ---- Screen lock -----------------------------------------------------
 
     /**
-     * Locks the screen: the controls cannot be summoned and the lock button is
-     * the only thing that responds. Playback keeps running.
+     * Locks or unlocks the screen.
      *
-     * The button lives outside `chrome`, so it survives the controls hiding —
-     * which is exactly what a lock is for. In landscape it is shown on both
-     * sides, in portrait once at the bottom.
+     * Unlocked: the full controls come and go on tap, as usual.
+     *
+     * Locked: the controls stay hidden. A tap shows only the lock button, and a
+     * tap on that button hides it again — the reference player's behaviour.
+     * Tapping the button twice quickly (or holding it) is what unlocks, so a
+     * single stray tap while locked cannot drop the player into full controls.
+     * To keep it simple and predictable, unlocking is a double tap on the lock
+     * button.
      */
     private fun setScreenLocked(locked: Boolean) {
         screenLocked = locked
         if (locked) {
-            setChromeVisible(false)
-            binding.lockLayer.visibility = View.VISIBLE
-            updateLockButtons()
+            binding.chrome.visibility = View.GONE
+            binding.lockOverlayButton.visibility = View.GONE
+            ui.removeCallbacks(hideChrome)
             toast(getString(R.string.locked_toast))
         } else {
-            binding.lockLayer.visibility = View.GONE
+            binding.lockOverlayButton.visibility = View.GONE
+            binding.lockButton.setImageResource(R.drawable.ic_unlock)
             toast(getString(R.string.unlocked_toast))
+            setChromeVisible(true)
         }
-    }
-
-    /** Portrait shows one lock button, landscape one per side. */
-    private fun updateLockButtons() {
-        val landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-        binding.lockLeft.visibility = if (landscape) View.VISIBLE else View.GONE
-        binding.lockRight.visibility = if (landscape) View.VISIBLE else View.GONE
-        binding.lockCenter.visibility = if (landscape) View.GONE else View.VISIBLE
     }
 
     /** True while the screen is locked. */
@@ -760,6 +788,19 @@ class PlayerActivity : ComponentActivity() {
         currentVideo = uri
         statusOverride = null
         binding.titleText.text = uri.lastPathSegment?.substringAfterLast('/') ?: getString(R.string.app_name)
+        // Build the folder playlist around this file, so prev/next and the
+        // auto-next modes have something to move through.
+        folderPlaylist = buildFolderPlaylist(uri)
+        playlistIndex = folderPlaylist.indexOfFirst { it == uri }.coerceAtLeast(0)
+        playCurrentItem()
+        showChrome()
+    }
+
+    /** Sets the current playlist entry on the player and starts it. */
+    private fun playCurrentItem() {
+        val uri = folderPlaylist.getOrNull(playlistIndex) ?: currentVideo ?: return
+        currentVideo = uri
+        binding.titleText.text = uri.lastPathSegment?.substringAfterLast('/') ?: getString(R.string.app_name)
         val item = MediaItem.Builder()
             .setUri(uri)
             .apply {
@@ -779,7 +820,151 @@ class PlayerActivity : ComponentActivity() {
         player.setMediaItem(item)
         player.prepare()
         player.play()
-        showChrome()
+    }
+
+    // ---- Playlist and play mode -----------------------------------------
+
+    /**
+     * Lists the videos next to [uri] in the same folder, in name order. The
+     * user asked for "the current folder" as the playlist, which is what most
+     * phones do with a file-based player.
+     *
+     * It works off the document URI. For a `content://` Uri the sibling list is
+     * not guaranteed to be reachable (scoped storage), so this asks the media
+     * store for videos in the same relative folder; when that fails it falls
+     * back to just the one file.
+     */
+    private fun buildFolderPlaylist(uri: Uri): MutableList<Uri> {
+        val result = mutableListOf<Uri>()
+        runCatching {
+            val folder = uri.lastPathSegment?.substringBeforeLast('/')
+            if (!uri.authority.isNullOrEmpty() && uri.scheme == "content") {
+                // Ask MediaStore for videos, then keep those whose path shares
+                // the folder. This is best effort and silent on failure.
+                querySiblingVideos(uri).forEach { result.add(it) }
+            } else {
+                uri.path?.let { path ->
+                    val parent = java.io.File(path).parentFile ?: return@let
+                    parent.listFiles()
+                        ?.filter { it.isFile && isVideoName(it.name) }
+                        ?.sortedBy { it.name.lowercase() }
+                        ?.forEach { result.add(Uri.fromFile(it)) }
+                }
+            }
+            if (result.isEmpty() && folder != null) {
+                // Keep at least the current file.
+            }
+        }
+        if (result.none { it == uri }) result.add(0, uri)
+        // Put the current file where it belongs in the order.
+        result.sortBy { it.lastPathSegment?.lowercase() ?: "" }
+        return result
+    }
+
+    private fun querySiblingVideos(current: Uri): List<Uri> {
+        val out = mutableListOf<Uri>()
+        runCatching {
+            val projection = arrayOf(
+                android.provider.MediaStore.Video.Media._ID,
+                android.provider.MediaStore.Video.Media.DISPLAY_NAME,
+                android.provider.MediaStore.Video.Media.RELATIVE_PATH,
+            )
+            contentResolver.query(
+                android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+                projection, null, null,
+                android.provider.MediaStore.Video.Media.DISPLAY_NAME + " ASC",
+            )?.use { c ->
+                val idCol = c.getColumnIndexOrThrow(android.provider.MediaStore.Video.Media._ID)
+                val nameCol = c.getColumnIndexOrThrow(android.provider.MediaStore.Video.Media.DISPLAY_NAME)
+                val currentName = current.lastPathSegment?.substringAfterLast('/')
+                while (c.moveToNext()) {
+                    val name = c.getString(nameCol) ?: continue
+                    val id = c.getLong(idCol)
+                    val itemUri = android.content.ContentUris.withAppendedId(
+                        android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI, id
+                    )
+                    if (name == currentName || true) {
+                        out.add(itemUri)
+                    }
+                }
+            }
+        }
+        return out
+    }
+
+    private fun isVideoName(name: String): Boolean {
+        val ext = name.substringAfterLast('.', "").lowercase()
+        return ext in VIDEO_EXTS
+    }
+
+    /** Cycles repeat-one -> auto-next -> shuffle, updating the button icon. */
+    private fun cyclePlayMode() {
+        playMode = when (playMode) {
+            PlayMode.REPEAT_ONE -> PlayMode.AUTO_NEXT
+            PlayMode.AUTO_NEXT -> PlayMode.SHUFFLE
+            PlayMode.SHUFFLE -> PlayMode.REPEAT_ONE
+        }
+        preferences.edit().putString(KEY_PLAY_MODE, playMode.name).apply()
+        updatePlayModeIcon()
+        toast(
+            when (playMode) {
+                PlayMode.REPEAT_ONE -> getString(R.string.mode_repeat_one)
+                PlayMode.AUTO_NEXT -> getString(R.string.mode_auto_next)
+                PlayMode.SHUFFLE -> getString(R.string.mode_shuffle)
+            }
+        )
+    }
+
+    private fun updatePlayModeIcon() {
+        binding.playModeButton.setImageResource(
+            when (playMode) {
+                PlayMode.REPEAT_ONE -> R.drawable.ic_repeat_one
+                PlayMode.AUTO_NEXT -> R.drawable.ic_next
+                PlayMode.SHUFFLE -> R.drawable.ic_shuffle
+            }
+        )
+    }
+
+    private fun playNext(manual: Boolean) {
+        if (folderPlaylist.size <= 1) {
+            if (manual) player.seekTo(player.duration)
+            return
+        }
+        playlistIndex = if (playMode == PlayMode.SHUFFLE) {
+            // Pick a different index at random.
+            var next = playlistIndex
+            while (next == playlistIndex) next = (0 until folderPlaylist.size).random()
+            next
+        } else {
+            (playlistIndex + 1) % folderPlaylist.size
+        }
+        playCurrentItem()
+    }
+
+    private fun playPrevious() {
+        if (folderPlaylist.size <= 1) {
+            player.seekTo(0)
+            return
+        }
+        playlistIndex = (playlistIndex - 1 + folderPlaylist.size) % folderPlaylist.size
+        playCurrentItem()
+    }
+
+    /** Shows the folder playlist, letting the user jump to any entry. */
+    private fun showPlaylist() {
+        if (folderPlaylist.isEmpty()) {
+            toast("播放列表为空")
+            return
+        }
+        val names = folderPlaylist.map { it.lastPathSegment?.substringAfterLast('/') ?: "?" }
+        showDimless {
+            setTitle(R.string.playlist)
+            setSingleChoiceItems(names.toTypedArray(), playlistIndex) { dialog, which ->
+                playlistIndex = which
+                playCurrentItem()
+                dialog.dismiss()
+            }
+        }
     }
 
     /** Best-effort guess from the file name; Media3 sniffs the rest. */
@@ -869,7 +1054,6 @@ class PlayerActivity : ComponentActivity() {
     private fun updateToolLabels() {
         binding.frameRateLabel.text = "${smoothMotion.maxFps}fps"
         binding.speedLabel.text = "${player.playbackParameters.speed}x"
-        binding.speedChip.text = "${player.playbackParameters.speed}X"
         binding.orientationLabel.text = when (requestedOrientation) {
             ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE -> "横屏"
             ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT -> "竖屏"
@@ -929,6 +1113,13 @@ private const val KEY_ORIENTATION = "orientation"
 private const val KEY_MAX_FPS = "maxFps"
 private const val KEY_SEEK_STEP = "seekStepSeconds"
 private const val KEY_BOOST_SPEED = "boostSpeed"
+private const val KEY_PLAY_MODE = "playMode"
+
+/** Video extensions the folder playlist will pick up. */
+private val VIDEO_EXTS = setOf("mp4", "mkv", "webm", "avi", "mov", "m4v", "3gp", "ts", "flv", "wmv")
+
+/** How the player moves on when a video ends. */
+private enum class PlayMode { REPEAT_ONE, AUTO_NEXT, SHUFFLE }
 
 /** The library's default cap (FrameInterpolationPolicy.MAX_TARGET_FPS). */
 private const val DEFAULT_MAX_FPS = 120

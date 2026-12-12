@@ -84,6 +84,38 @@
                     android:textColor="#FF9BE7A0"
                     android:textSize="11sp" />
             </LinearLayout>
+
+
+
+            <!-- Lock, while the controls are up. Tapping it locks the screen. -->
+            <ImageView
+                android:id="@+id/lockButton"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:background="?android:attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/lock"
+                android:padding="10dp"
+                android:src="@drawable/ic_unlock" />
+
+            <!-- Play mode: repeat one / auto next / shuffle. -->
+            <ImageView
+                android:id="@+id/playModeButton"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:background="?android:attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/play_mode"
+                android:padding="10dp"
+                android:src="@drawable/ic_repeat_one" />
+
+            <!-- Playlist of the current folder. -->
+            <ImageView
+                android:id="@+id/playlistButton"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:background="?android:attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/playlist"
+                android:padding="10dp"
+                android:src="@drawable/ic_playlist" />
         </LinearLayout>
 
         <!-- Tool row: round icon buttons with a label under each. -->
@@ -212,17 +244,18 @@
             android:focusable="false" />
 
         <!-- Bottom bar: seek bar, then transport controls.
-             Layout mirrors the reference player: lock on the far left,
-             back / forward arrows, round play in the middle, then prev / next,
-             and the frame-rate chip on the far right. -->
+             The row is deliberately lean. An earlier version had a lock
+             button, two spacers, five transport buttons and a speed chip,
+             which together were wider than the screen in portrait and pushed
+             the chip off the right edge. The lock now lives in the top bar. -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:background="@drawable/bg_gradient_bottom"
             android:orientation="vertical"
-            android:paddingHorizontal="12dp"
-            android:paddingTop="10dp"
-            android:paddingBottom="10dp">
+            android:paddingHorizontal="10dp"
+            android:paddingTop="8dp"
+            android:paddingBottom="8dp">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -243,7 +276,7 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:paddingHorizontal="10dp" />
+                    android:paddingHorizontal="8dp" />
 
                 <TextView
                     android:id="@+id/durationText"
@@ -258,30 +291,17 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
-                android:gravity="center_vertical"
+                android:gravity="center"
                 android:orientation="horizontal">
 
-                <!-- Lock stays visible even when the chrome hides, so it is
-                     wired to a view outside this bar. This one is the in-bar
-                     copy used while the chrome is up. -->
-                <ImageView
-                    android:id="@+id/lockButton"
-                    style="@style/TransportButton"
-                    android:contentDescription="@string/lock"
-                    android:src="@drawable/ic_unlock" />
-
-                <View
-                    android:layout_width="0dp"
-                    android:layout_height="1dp"
-                    android:layout_weight="1" />
-
-                <!-- Back / forward: plain triangles, no step number inside. -->
+                <!-- Back 10 s -->
                 <ImageView
                     android:id="@+id/rewindButton"
                     style="@style/TransportButton"
                     android:contentDescription="@string/rewind"
-                    android:src="@drawable/ic_chevron_left" />
+                    android:src="@drawable/ic_fast_rewind" />
 
+                <!-- Previous episode -->
                 <ImageView
                     android:id="@+id/prevButton"
                     style="@style/TransportButton"
@@ -290,85 +310,48 @@
 
                 <ImageView
                     android:id="@+id/playPauseButton"
-                    android:layout_width="56dp"
-                    android:layout_height="56dp"
-                    android:layout_marginHorizontal="8dp"
+                    android:layout_width="52dp"
+                    android:layout_height="52dp"
+                    android:layout_marginHorizontal="6dp"
                     android:background="@drawable/bg_circle"
                     android:contentDescription="@string/play_pause"
-                    android:padding="14dp"
+                    android:padding="13dp"
                     android:src="@drawable/ic_play" />
 
+                <!-- Next episode -->
                 <ImageView
                     android:id="@+id/nextButton"
                     style="@style/TransportButton"
                     android:contentDescription="@string/next"
                     android:src="@drawable/ic_next" />
 
+                <!-- Forward 10 s -->
                 <ImageView
                     android:id="@+id/forwardButton"
                     style="@style/TransportButton"
                     android:contentDescription="@string/forward"
-                    android:src="@drawable/ic_chevron_right" />
-
-                <View
-                    android:layout_width="0dp"
-                    android:layout_height="1dp"
-                    android:layout_weight="1" />
-
-                <!-- Mirrors the lock on the left so the row stays centred. -->
-                <TextView
-                    android:id="@+id/speedChip"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:background="@drawable/bg_chip"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:paddingHorizontal="14dp"
-                    android:paddingVertical="8dp"
-                    android:text="1X"
-                    android:textColor="#FFFFFFFF"
-                    android:textSize="13sp" />
+                    android:src="@drawable/ic_fast_forward" />
             </LinearLayout>
         </LinearLayout>
     </LinearLayout>
 
+
+
+
     <!--
-      The lock lives outside `chrome` on purpose: locking is meant to survive
-      the controls hiding, so this view stays on screen while locked (and only
-      then). The layout mirrors the reference player: one button per side in
-      landscape, a single centred button at the bottom in portrait.
+      The lock button lives outside `chrome`, so it can outlive the controls:
+      while locked, tapping the video shows just this button, and tapping it
+      hides again (or unlocks with a long-ish press is not needed — the
+      button is the only way in and out). It sits at the bottom centre in both
+      orientations, matching the reference player.
     -->
-    <FrameLayout
-        android:id="@+id/lockLayer"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:visibility="gone">
-
-        <ImageView
-            android:id="@+id/lockLeft"
-            style="@style/LockButton"
-            android:layout_gravity="bottom|start"
-            android:layout_marginStart="12dp"
-            android:layout_marginBottom="16dp"
-            android:contentDescription="@string/lock"
-            android:src="@drawable/ic_lock" />
-
-        <ImageView
-            android:id="@+id/lockRight"
-            style="@style/LockButton"
-            android:layout_gravity="bottom|end"
-            android:layout_marginEnd="12dp"
-            android:layout_marginBottom="16dp"
-            android:contentDescription="@string/lock"
-            android:src="@drawable/ic_lock" />
-
-        <ImageView
-            android:id="@+id/lockCenter"
-            style="@style/LockButton"
-            android:layout_gravity="bottom|center_horizontal"
-            android:layout_marginBottom="16dp"
-            android:contentDescription="@string/lock"
-            android:src="@drawable/ic_lock" />
-    </FrameLayout>
+    <ImageView
+        android:id="@+id/lockOverlayButton"
+        style="@style/LockButton"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginBottom="24dp"
+        android:contentDescription="@string/lock"
+        android:src="@drawable/ic_lock"
+        android:visibility="gone" />
 
 </FrameLayout>

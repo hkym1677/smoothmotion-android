@@ -18,6 +18,11 @@
     <string name="forward">前进 10 秒</string>
     <string name="play_pause">播放 / 暂停</string>
     <string name="lock">锁定屏幕</string>
+    <string name="play_mode">播放模式</string>
+    <string name="playlist">播放列表</string>
+    <string name="mode_repeat_one">单集循环</string>
+    <string name="mode_auto_next">自动下一集</string>
+    <string name="mode_shuffle">随机播放</string>
     <string name="unlock">解锁</string>
     <string name="locked_toast">已锁定</string>
     <string name="unlocked_toast">已解锁</string>
