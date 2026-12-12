@@ -48,10 +48,15 @@
         <item name="android:focusable">true</item>
     </style>
 
+    <!-- The children must not be touch targets: the parent's OnTouchListener
+         owns the whole gesture, and a clickable child would steal the down
+         event before the parent ever saw it. -->
     <style name="SeekIcon">
         <item name="android:layout_width">30dp</item>
         <item name="android:layout_height">30dp</item>
         <item name="android:layout_gravity">center</item>
+        <item name="android:clickable">false</item>
+        <item name="android:focusable">false</item>
     </style>
 
     <!-- Sits in the middle of the arrow, like the "5"/"15" on XPlayer. -->
@@ -60,6 +65,8 @@
         <item name="android:layout_height">wrap_content</item>
         <item name="android:layout_gravity">center</item>
         <item name="android:layout_marginTop">1dp</item>
+        <item name="android:clickable">false</item>
+        <item name="android:focusable">false</item>
         <item name="android:textColor">#FF1A1A1A</item>
         <item name="android:textSize">10sp</item>
         <item name="android:textStyle">bold</item>

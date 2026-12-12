@@ -148,14 +148,11 @@ class PlayerActivity : ComponentActivity() {
         binding.moreTool.setOnClickListener { showMoreMenu() }
 
         binding.playPauseButton.setOnClickListener { togglePlayPause() }
-        // Long-press either seek button for temporary fast playback; the
-        // step size and the boost speed are both settings.
-        binding.rewindButton.setOnClickListener { seekBy(-seekStepMs) }
-        binding.forwardButton.setOnClickListener { seekBy(seekStepMs) }
-        binding.rewindButton.setOnLongClickListener { boostStart(); true }
-        binding.forwardButton.setOnLongClickListener { boostStart(); true }
-        binding.rewindButton.setOnTouchListener(boostReleaseListener)
-        binding.forwardButton.setOnTouchListener(boostReleaseListener)
+        // The seek buttons handle their own touches: a short tap seeks, a hold
+        // boosts playback. See seekTouchListener for why this is not done with
+        // setOnLongClickListener.
+        binding.rewindButton.setOnTouchListener(seekTouchListener(-1))
+        binding.forwardButton.setOnTouchListener(seekTouchListener(1))
         // Single-item playlist, so prev/next restart or jump to the end; that is
         // still what a user expects from these buttons on a one-file player.
         binding.prevButton.setOnClickListener { player.seekTo(0) }
@@ -628,6 +625,55 @@ class PlayerActivity : ComponentActivity() {
         get() = preferences.getFloat(KEY_BOOST_SPEED, DEFAULT_BOOST_SPEED)
 
     /**
+     * One touch handler for both seek buttons: a tap seeks by [seekStepMs] in
+     * the direction of [sign] (-1 back, +1 forward), a hold boosts playback
+     * until the finger lifts.
+     *
+     * **Why not setOnLongClickListener.** A View only runs its long-click
+     * callback when `onTouchEvent` returns true for the down event, which
+     * requires the view to be `clickable` or `longClickable` at that moment,
+     * and registering an OnTouchListener that returns false leaves the whole
+     * decision to the framework. Combining a touch listener with a long-click
+     * listener (as this used to) is fragile: on this device the long press
+     * never fired at all. Owning the gesture outright removes the question.
+     */
+    private fun seekTouchListener(sign: Int) = View.OnTouchListener { _, event ->
+        when (event.action) {
+            android.view.MotionEvent.ACTION_DOWN -> {
+                longPressFired = false
+                // Long press = 500 ms held, the platform's own threshold.
+                ui.postDelayed(longPressRunnable, LONG_PRESS_MS)
+                true
+            }
+            android.view.MotionEvent.ACTION_UP -> {
+                ui.removeCallbacks(longPressRunnable)
+                if (longPressFired) {
+                    boostStop()
+                } else {
+                    // A tap: seek by the configured step.
+                    seekBy(sign * seekStepMs)
+                }
+                true
+            }
+            android.view.MotionEvent.ACTION_CANCEL -> {
+                ui.removeCallbacks(longPressRunnable)
+                if (longPressFired) boostStop()
+                true
+            }
+            else -> false
+        }
+    }
+
+    /** Runs when the finger has been held long enough to mean "boost". */
+    private val longPressRunnable = Runnable {
+        longPressFired = true
+        boostStart()
+    }
+
+    /** Whether the current gesture has already turned into a boost. */
+    private var longPressFired = false
+
+    /**
      * Starts temporary fast playback. The speed is restored when the finger
      * lifts, which is why the original speed is remembered rather than assumed
      * to be 1x: the user may already be at 1.5x.
@@ -649,25 +695,6 @@ class PlayerActivity : ComponentActivity() {
         player.setPlaybackSpeed(speedBeforeBoost)
         updateToolLabels()
         scheduleHide()
-    }
-
-    /**
-     * Long-press ends on ACTION_UP or ACTION_CANCEL. A click listener alone
-     * cannot tell us when the finger leaves, so the touch listener watches for
-     * the up event and restores the speed.
-     */
-    private val boostReleaseListener = View.OnTouchListener { _, event ->
-        if (event.action == android.view.MotionEvent.ACTION_UP ||
-            event.action == android.view.MotionEvent.ACTION_CANCEL
-        ) {
-            if (boosting) {
-                boostStop()
-                // Swallow this up event: the long-press already did its job,
-                // and letting the click through would also seek.
-                return@OnTouchListener true
-            }
-        }
-        false
     }
 
     /** True while a seek button is held down and playback is boosted. */
@@ -869,3 +896,6 @@ private const val DEFAULT_BOOST_SPEED = 2f
 
 private const val CHROME_TIMEOUT_MS = 3_500L
 private const val PROGRESS_INTERVAL_MS = 250L
+
+/** How long a seek button must be held before it boosts playback instead of seeking. */
+private const val LONG_PRESS_MS = 500L
