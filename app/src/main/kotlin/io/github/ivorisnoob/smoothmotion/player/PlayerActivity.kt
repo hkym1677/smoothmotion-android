@@ -228,6 +228,8 @@ class PlayerActivity : ComponentActivity() {
         )
         updateSystemBars()
         applyOrientationLayout()
+        // Put the tool row back in whatever order the user chose.
+        restoreToolOrder()
     }
 
     private fun setUpPlayerListener() {
@@ -375,6 +377,7 @@ class PlayerActivity : ComponentActivity() {
             if (smoothMotion.enabled) "关闭补帧" else "开启补帧",
             "快进秒数（${seekStepMs / 1000} 秒）",
             "长按倍速（${boostSpeed}x）",
+            "工具栏排序",
             "诊断",
         )
         showDimless {
@@ -384,6 +387,7 @@ class PlayerActivity : ComponentActivity() {
                     0 -> toggleSmoothMotion()
                     1 -> showSeekStepMenu()
                     2 -> showBoostSpeedMenu()
+                    3 -> showToolOrderPage()
                     else -> {
                         statusOverride = SmoothMotion.diagnose(this@PlayerActivity)
                         renderStatus(smoothMotion.status.value)
@@ -391,6 +395,78 @@ class PlayerActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    // ---- Tool order ------------------------------------------------------
+
+    /** The tool ids in their current on-screen order. */
+    private fun currentToolOrder(): MutableList<String> {
+        val row = binding.toolRow
+        val order = mutableListOf<String>()
+        for (i in 0 until row.childCount) {
+            (row.getChildAt(i).tag as? String)?.let { order.add(it) }
+        }
+        return order
+    }
+
+    private fun toolLabel(tag: String): String = TOOL_LABELS[tag] ?: tag
+
+    /**
+     * The tool-order editor: a dedicated page listing every tool in its current
+     * order, with up/down buttons. Dragging inside the horizontal row was the
+     * other option, but a scrollable row plus a long-press gesture fights with
+     * the row's own scrolling; an ordered list is unambiguous.
+     */
+    private fun showToolOrderPage() {
+        val order = currentToolOrder()
+        val labels = order.map(::toolLabel).toTypedArray()
+        showDimless {
+            setTitle("工具栏排序（长按行可上下移动太复杂，用箭头调整）")
+            setItems(labels) { _, which ->
+                // Tapping a row moves it up one place; that is the whole
+                // interaction and it needs no second dialog.
+                if (which == 0) {
+                    toast("已经在最前")
+                    return@setItems
+                }
+                val moved = order.removeAt(which)
+                order.add(which - 1, moved)
+                applyToolOrder(order)
+                toast("「${toolLabel(moved)}」上移")
+                showToolOrderPage()
+            }
+        }
+    }
+
+    /**
+     * Rebuilds the tool row in [order]. The views are reused, not recreated, so
+     * every click listener and every label keeps working.
+     */
+    private fun applyToolOrder(order: List<String>) {
+        val row = binding.toolRow
+        val byTag = mutableMapOf<String, View>()
+        for (i in 0 until row.childCount) {
+            val child = row.getChildAt(i)
+            (child.tag as? String)?.let { byTag[it] = child }
+        }
+        row.removeAllViews()
+        for (tag in order) {
+            byTag[tag]?.let { row.addView(it) }
+        }
+        // Keep any tool that was not in the saved order (a future addition).
+        for ((tag, view) in byTag) {
+            if (tag !in order) row.addView(view)
+        }
+        preferences.edit().putString(KEY_TOOL_ORDER, order.joinToString(",")).apply()
+        updateToolLabels()
+    }
+
+    /** Applies the saved order once, at startup. */
+    private fun restoreToolOrder() {
+        val saved = preferences.getString(KEY_TOOL_ORDER, null) ?: return
+        val order = saved.split(",").filter { it.isNotBlank() }
+        if (order.isEmpty()) return
+        applyToolOrder(order)
     }
 
     private fun showSeekStepMenu() {
@@ -1256,6 +1332,20 @@ private const val KEY_MAX_FPS = "maxFps"
 private const val KEY_SEEK_STEP = "seekStepSeconds"
 private const val KEY_BOOST_SPEED = "boostSpeed"
 private const val KEY_PLAY_MODE = "playMode"
+private const val KEY_TOOL_ORDER = "toolOrder"
+
+/** Human names for the tool row; the tag is what survives a reorder. */
+private val TOOL_LABELS = mapOf(
+    "pickTool" to "选视频",
+    "frameRateTool" to "帧率",
+    "speedTool" to "倍速",
+    "resizeTool" to "画面",
+    "subtitleTool" to "字幕",
+    "audioTool" to "音轨",
+    "orientationTool" to "方向",
+    "playModeTool" to "播放模式",
+    "moreTool" to "设置",
+)
 
 /** Video extensions the folder playlist will pick up. */
 private val VIDEO_EXTS = setOf("mp4", "mkv", "webm", "avi", "mov", "m4v", "3gp", "ts", "flv", "wmv")

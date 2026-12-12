@@ -113,6 +113,7 @@
 
                 <LinearLayout
                     android:id="@+id/pickTool"
+                    android:tag="pickTool"
                     style="@style/ToolItem">
                     <ImageView
                         style="@style/ToolIcon"
@@ -125,6 +126,7 @@
 
                 <LinearLayout
                     android:id="@+id/frameRateTool"
+                    android:tag="frameRateTool"
                     style="@style/ToolItem">
                     <ImageView
                         style="@style/ToolIcon"
@@ -138,6 +140,7 @@
 
                 <LinearLayout
                     android:id="@+id/speedTool"
+                    android:tag="speedTool"
                     style="@style/ToolItem">
                     <ImageView
                         style="@style/ToolIcon"
@@ -151,6 +154,7 @@
 
                 <LinearLayout
                     android:id="@+id/resizeTool"
+                    android:tag="resizeTool"
                     style="@style/ToolItem">
                     <ImageView
                         style="@style/ToolIcon"
@@ -163,6 +167,7 @@
 
                 <LinearLayout
                     android:id="@+id/subtitleTool"
+                    android:tag="subtitleTool"
                     style="@style/ToolItem">
                     <ImageView
                         style="@style/ToolIcon"
@@ -175,6 +180,7 @@
 
                 <LinearLayout
                     android:id="@+id/audioTool"
+                    android:tag="audioTool"
                     style="@style/ToolItem">
                     <ImageView
                         style="@style/ToolIcon"
@@ -187,6 +193,7 @@
 
                 <LinearLayout
                     android:id="@+id/orientationTool"
+                    android:tag="orientationTool"
                     style="@style/ToolItem">
                     <ImageView
                         style="@style/ToolIcon"
@@ -200,6 +207,7 @@
 
                 <LinearLayout
                     android:id="@+id/playModeTool"
+                    android:tag="playModeTool"
                     style="@style/ToolItem">
                     <ImageView
                         android:id="@+id/playModeIcon"
@@ -214,6 +222,7 @@
 
                 <LinearLayout
                     android:id="@+id/moreTool"
+                    android:tag="moreTool"
                     style="@style/ToolItem">
                     <ImageView
                         style="@style/ToolIcon"
