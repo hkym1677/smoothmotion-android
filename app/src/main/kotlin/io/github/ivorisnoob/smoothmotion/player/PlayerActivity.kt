@@ -148,8 +148,14 @@ class PlayerActivity : ComponentActivity() {
         binding.moreTool.setOnClickListener { showMoreMenu() }
 
         binding.playPauseButton.setOnClickListener { togglePlayPause() }
-        binding.rewindButton.setOnClickListener { seekBy(-SEEK_STEP_MS) }
-        binding.forwardButton.setOnClickListener { seekBy(SEEK_STEP_MS) }
+        // Long-press either seek button for temporary fast playback; the
+        // step size and the boost speed are both settings.
+        binding.rewindButton.setOnClickListener { seekBy(-seekStepMs) }
+        binding.forwardButton.setOnClickListener { seekBy(seekStepMs) }
+        binding.rewindButton.setOnLongClickListener { boostStart(); true }
+        binding.forwardButton.setOnLongClickListener { boostStart(); true }
+        binding.rewindButton.setOnTouchListener(boostReleaseListener)
+        binding.forwardButton.setOnTouchListener(boostReleaseListener)
         // Single-item playlist, so prev/next restart or jump to the end; that is
         // still what a user expects from these buttons on a one-file player.
         binding.prevButton.setOnClickListener { player.seekTo(0) }
@@ -292,6 +298,8 @@ class PlayerActivity : ComponentActivity() {
     private fun showMoreMenu() {
         val items = arrayOf(
             if (smoothMotion.enabled) "关闭补帧" else "开启补帧",
+            "快进秒数（${seekStepMs / 1000} 秒）",
+            "长按倍速（${boostSpeed}x）",
             "诊断",
         )
         showDimless {
@@ -299,11 +307,41 @@ class PlayerActivity : ComponentActivity() {
             setItems(items) { _, which ->
                 when (which) {
                     0 -> toggleSmoothMotion()
+                    1 -> showSeekStepMenu()
+                    2 -> showBoostSpeedMenu()
                     else -> {
                         statusOverride = SmoothMotion.diagnose(this@PlayerActivity)
                         renderStatus(smoothMotion.status.value)
                     }
                 }
+            }
+        }
+    }
+
+    private fun showSeekStepMenu() {
+        val steps = intArrayOf(3, 5, 10, 15, 30)
+        val labels = steps.map { "$it 秒" }
+        val current = steps.indexOf(seekStepMs / 1000).coerceAtLeast(0)
+        showDimless {
+            setTitle("快进 / 快退秒数")
+            setSingleChoiceItems(labels, current) { dialog, which ->
+                preferences.edit().putInt(KEY_SEEK_STEP, steps[which]).apply()
+                dialog.dismiss()
+                updateToolLabels()
+            }
+        }
+    }
+
+    private fun showBoostSpeedMenu() {
+        val speeds = floatArrayOf(1.5f, 2f, 2.5f, 3f, 4f)
+        val labels = speeds.map { "${it}x" }
+        val current = speeds.indexOfFirst { it == boostSpeed }.coerceAtLeast(0)
+        showDimless {
+            setTitle("长按倍速播放")
+            setSingleChoiceItems(labels, current) { dialog, which ->
+                preferences.edit().putFloat(KEY_BOOST_SPEED, speeds[which]).apply()
+                dialog.dismiss()
+                updateToolLabels()
             }
         }
     }
@@ -561,6 +599,61 @@ class PlayerActivity : ComponentActivity() {
         if (player.isPlaying) player.pause() else player.play()
     }
 
+    /** The step used by the seek buttons, from settings. */
+    private val seekStepMs: Long
+        get() = preferences.getInt(KEY_SEEK_STEP, DEFAULT_SEEK_STEP_SEC) * 1000L
+
+    /** The speed held while a seek button is long-pressed, from settings. */
+    private val boostSpeed: Float
+        get() = preferences.getFloat(KEY_BOOST_SPEED, DEFAULT_BOOST_SPEED)
+
+    /**
+     * Starts temporary fast playback. The speed is restored when the finger
+     * lifts, which is why the original speed is remembered rather than assumed
+     * to be 1x: the user may already be at 1.5x.
+     */
+    private fun boostStart() {
+        if (boosting) return
+        boosting = true
+        speedBeforeBoost = player.playbackParameters.speed
+        player.setPlaybackSpeed(boostSpeed)
+        ui.removeCallbacks(hideChrome)
+        toast("${boostSpeed}x 播放中")
+    }
+
+    private fun boostStop() {
+        if (!boosting) return
+        boosting = false
+        player.setPlaybackSpeed(speedBeforeBoost)
+        updateToolLabels()
+        scheduleHide()
+    }
+
+    /**
+     * Long-press ends on ACTION_UP or ACTION_CANCEL. A click listener alone
+     * cannot tell us when the finger leaves, so the touch listener watches for
+     * the up event and restores the speed.
+     */
+    private val boostReleaseListener = View.OnTouchListener { _, event ->
+        if (event.action == android.view.MotionEvent.ACTION_UP ||
+            event.action == android.view.MotionEvent.ACTION_CANCEL
+        ) {
+            if (boosting) {
+                boostStop()
+                // Swallow this up event: the long-press already did its job,
+                // and letting the click through would also seek.
+                return@OnTouchListener true
+            }
+        }
+        false
+    }
+
+    /** True while a seek button is held down and playback is boosted. */
+    private var boosting = false
+
+    /** The speed to go back to when the boost ends. */
+    private var speedBeforeBoost = 1f
+
     private fun seekBy(deltaMs: Long) {
         val target = (player.currentPosition + deltaMs).coerceIn(0, player.duration.coerceAtLeast(0))
         player.seekTo(target)
@@ -639,7 +732,15 @@ class PlayerActivity : ComponentActivity() {
      */
     private fun showDimless(build: AlertDialog.Builder.() -> Unit) {
         val dialog = AlertDialog.Builder(this).apply(build).create()
+        // A dialog is a deliberate interaction: keep the chrome up while it is
+        // open, or the user has to summon the menu again after every choice.
+        ui.removeCallbacks(hideChrome)
         dialog.setOnShowListener { undim(dialog) }
+        dialog.setOnDismissListener {
+            undim(dialog)
+            // Resume the idle timer only once the dialog is gone.
+            scheduleHide()
+        }
         dialog.show()
         undim(dialog)
     }
@@ -678,6 +779,10 @@ class PlayerActivity : ComponentActivity() {
             ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT -> "竖屏"
             else -> "方向"
         }
+        // The number written inside each seek arrow is the current step.
+        val seconds = (seekStepMs / 1000).toString()
+        binding.rewindLabel.text = seconds
+        binding.forwardLabel.text = seconds
     }
 
     private fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
@@ -730,10 +835,15 @@ private const val KEY_LAST_URI = "lastUri"
 private const val KEY_RESIZE = "resizeMode"
 private const val KEY_ORIENTATION = "orientation"
 private const val KEY_MAX_FPS = "maxFps"
+private const val KEY_SEEK_STEP = "seekStepSeconds"
+private const val KEY_BOOST_SPEED = "boostSpeed"
 
 /** The library's default cap (FrameInterpolationPolicy.MAX_TARGET_FPS). */
 private const val DEFAULT_MAX_FPS = 120
 
-private const val SEEK_STEP_MS = 10_000L
+/** Defaults for the seek buttons and long-press playback. */
+private const val DEFAULT_SEEK_STEP_SEC = 10
+private const val DEFAULT_BOOST_SPEED = 2f
+
 private const val CHROME_TIMEOUT_MS = 3_500L
 private const val PROGRESS_INTERVAL_MS = 250L

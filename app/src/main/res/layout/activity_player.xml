@@ -256,11 +256,21 @@
                     android:contentDescription="@string/prev"
                     android:src="@drawable/ic_prev" />
 
-                <ImageView
+                <!-- The two seek buttons carry their own step label, so the
+                     direction and the amount are both visible at a glance.
+                     Long-pressing either one plays at the configured speed. -->
+                <FrameLayout
                     android:id="@+id/rewindButton"
-                    style="@style/TransportButton"
-                    android:contentDescription="@string/rewind"
-                    android:src="@drawable/ic_rewind" />
+                    style="@style/SeekButton">
+                    <ImageView
+                        style="@style/SeekIcon"
+                        android:contentDescription="@string/rewind"
+                        android:src="@drawable/ic_rewind" />
+                    <TextView
+                        android:id="@+id/rewindLabel"
+                        style="@style/SeekLabel"
+                        android:text="10" />
+                </FrameLayout>
 
                 <ImageView
                     android:id="@+id/playPauseButton"
@@ -272,11 +282,18 @@
                     android:padding="14dp"
                     android:src="@drawable/ic_play" />
 
-                <ImageView
+                <FrameLayout
                     android:id="@+id/forwardButton"
-                    style="@style/TransportButton"
-                    android:contentDescription="@string/forward"
-                    android:src="@drawable/ic_forward" />
+                    style="@style/SeekButton">
+                    <ImageView
+                        style="@style/SeekIcon"
+                        android:contentDescription="@string/forward"
+                        android:src="@drawable/ic_forward" />
+                    <TextView
+                        android:id="@+id/forwardLabel"
+                        style="@style/SeekLabel"
+                        android:text="10" />
+                </FrameLayout>
 
                 <ImageView
                     android:id="@+id/nextButton"
