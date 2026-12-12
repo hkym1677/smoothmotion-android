@@ -148,15 +148,24 @@ class PlayerActivity : ComponentActivity() {
         binding.moreTool.setOnClickListener { showMoreMenu() }
 
         binding.playPauseButton.setOnClickListener { togglePlayPause() }
-        // The seek buttons handle their own touches: a short tap seeks, a hold
-        // boosts playback. See seekTouchListener for why this is not done with
-        // setOnLongClickListener.
-        binding.rewindButton.setOnTouchListener(seekTouchListener(-1))
-        binding.forwardButton.setOnTouchListener(seekTouchListener(1))
+        // Plain seek buttons: no long-press, no step label. Fast playback is a
+        // gesture on the video itself (see videoTouchListener), the way Bilibili
+        // and most phone players do it.
+        binding.rewindButton.setOnClickListener { seekBy(-seekStepMs) }
+        binding.forwardButton.setOnClickListener { seekBy(seekStepMs) }
         // Single-item playlist, so prev/next restart or jump to the end; that is
         // still what a user expects from these buttons on a one-file player.
         binding.prevButton.setOnClickListener { player.seekTo(0) }
         binding.nextButton.setOnClickListener { player.seekTo(player.duration) }
+        binding.speedChip.setOnClickListener { showSpeedMenu() }
+
+        // Locking hides the controls and leaves only the lock button, so the
+        // user cannot tap anything by accident. Any of the three lock buttons
+        // unlocks.
+        binding.lockButton.setOnClickListener { setScreenLocked(true) }
+        binding.lockLeft.setOnClickListener { setScreenLocked(false) }
+        binding.lockRight.setOnClickListener { setScreenLocked(false) }
+        binding.lockCenter.setOnClickListener { setScreenLocked(false) }
 
         binding.seekBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) {
@@ -178,29 +187,15 @@ class PlayerActivity : ComponentActivity() {
             }
         })
 
-        // Tapping the video toggles the chrome.
+        // Tapping the video toggles the chrome; holding it plays at boost speed,
+        // the way Bilibili and most phone players behave.
         //
-        // Two surfaces are involved. When the chrome is hidden its container is
-        // GONE, so touches land on the root. When it is visible, the container
-        // covers everything and the empty middle band (chromeSpacer) takes the
-        // tap. Both fire on ACTION_UP, not on click: a click is dispatched as
-        // soon as the gesture is recognised, which would swallow the long-press
-        // the seek buttons need for fast playback.
-        binding.root.setOnTouchListener { view, event ->
-            if (event.action == android.view.MotionEvent.ACTION_UP && !chromeVisible) {
-                view.performClick()
-            }
-            false
-        }
-        binding.root.setOnClickListener { if (!chromeVisible) setChromeVisible(true) }
-
-        binding.chromeSpacer.setOnTouchListener { view, event ->
-            if (event.action == android.view.MotionEvent.ACTION_UP) {
-                view.performClick()
-            }
-            false
-        }
-        binding.chromeSpacer.setOnClickListener { setChromeVisible(false) }
+        // When the chrome is hidden its container is GONE, so touches land on
+        // the root. When it is visible, the empty middle band (chromeSpacer)
+        // takes the tap. Both share one gesture handler so a hold works in
+        // either state.
+        binding.root.setOnTouchListener(videoTouchListener)
+        binding.chromeSpacer.setOnTouchListener(videoTouchListener)
 
         if (!smoothMotion.isSupported) {
             statusOverride = getString(R.string.unsupported_gpu)
@@ -595,10 +590,15 @@ class PlayerActivity : ComponentActivity() {
         row.requestLayout()
 
         if (landscape) {
-            setChromeVisible(false)
+            // Landscape starts with the controls hidden so the picture fills
+            // the screen; a tap brings them back.
+            if (!screenLocked) setChromeVisible(false)
         } else {
-            setChromeVisible(true)
+            if (!screenLocked) setChromeVisible(true)
         }
+        // The lock button moves between portrait (one, bottom centre) and
+        // landscape (one per side).
+        if (screenLocked) updateLockButtons()
         updateToolLabels()
     }
 
@@ -625,33 +625,42 @@ class PlayerActivity : ComponentActivity() {
         get() = preferences.getFloat(KEY_BOOST_SPEED, DEFAULT_BOOST_SPEED)
 
     /**
-     * One touch handler for both seek buttons: a tap seeks by [seekStepMs] in
-     * the direction of [sign] (-1 back, +1 forward), a hold boosts playback
-     * until the finger lifts.
+     * The gesture on the video itself: a tap toggles the controls, a hold plays
+     * at [boostSpeed] until the finger lifts.
      *
-     * **Why not setOnLongClickListener.** A View only runs its long-click
-     * callback when `onTouchEvent` returns true for the down event, which
-     * requires the view to be `clickable` or `longClickable` at that moment,
-     * and registering an OnTouchListener that returns false leaves the whole
-     * decision to the framework. Combining a touch listener with a long-click
-     * listener (as this used to) is fragile: on this device the long press
-     * never fired at all. Owning the gesture outright removes the question.
+     * This is a self-timed OnTouchListener rather than setOnLongClickListener.
+     * A View only starts its long-press timer when `onTouchEvent` returns true
+     * for the down event, and mixing an OnTouchListener with a long-click
+     * listener makes that decision depend on the view's internal clickable
+     * state. Owning the gesture removes the ambiguity — the earlier version,
+     * which relied on the framework, never fired a long press on this device.
      */
-    private fun seekTouchListener(sign: Int) = View.OnTouchListener { _, event ->
+    private val videoTouchListener = View.OnTouchListener { _, event ->
         when (event.action) {
             android.view.MotionEvent.ACTION_DOWN -> {
+                if (screenLocked) return@OnTouchListener false
                 longPressFired = false
-                // Long press = 500 ms held, the platform's own threshold.
+                downX = event.x
+                downY = event.y
                 ui.postDelayed(longPressRunnable, LONG_PRESS_MS)
+                true
+            }
+            android.view.MotionEvent.ACTION_MOVE -> {
+                // A finger that wanders is not a tap and not a hold; drop both.
+                val moved = kotlin.math.abs(event.x - downX) > TOUCH_SLOP ||
+                    kotlin.math.abs(event.y - downY) > TOUCH_SLOP
+                if (moved && !longPressFired) {
+                    ui.removeCallbacks(longPressRunnable)
+                }
                 true
             }
             android.view.MotionEvent.ACTION_UP -> {
                 ui.removeCallbacks(longPressRunnable)
                 if (longPressFired) {
                     boostStop()
-                } else {
-                    // A tap: seek by the configured step.
-                    seekBy(sign * seekStepMs)
+                } else if (!screenLocked) {
+                    // A short tap: show or hide the controls.
+                    setChromeVisible(!chromeVisible)
                 }
                 true
             }
@@ -672,6 +681,43 @@ class PlayerActivity : ComponentActivity() {
 
     /** Whether the current gesture has already turned into a boost. */
     private var longPressFired = false
+
+    private var downX = 0f
+    private var downY = 0f
+
+    // ---- Screen lock -----------------------------------------------------
+
+    /**
+     * Locks the screen: the controls cannot be summoned and the lock button is
+     * the only thing that responds. Playback keeps running.
+     *
+     * The button lives outside `chrome`, so it survives the controls hiding —
+     * which is exactly what a lock is for. In landscape it is shown on both
+     * sides, in portrait once at the bottom.
+     */
+    private fun setScreenLocked(locked: Boolean) {
+        screenLocked = locked
+        if (locked) {
+            setChromeVisible(false)
+            binding.lockLayer.visibility = View.VISIBLE
+            updateLockButtons()
+            toast(getString(R.string.locked_toast))
+        } else {
+            binding.lockLayer.visibility = View.GONE
+            toast(getString(R.string.unlocked_toast))
+        }
+    }
+
+    /** Portrait shows one lock button, landscape one per side. */
+    private fun updateLockButtons() {
+        val landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        binding.lockLeft.visibility = if (landscape) View.VISIBLE else View.GONE
+        binding.lockRight.visibility = if (landscape) View.VISIBLE else View.GONE
+        binding.lockCenter.visibility = if (landscape) View.GONE else View.VISIBLE
+    }
+
+    /** True while the screen is locked. */
+    private var screenLocked = false
 
     /**
      * Starts temporary fast playback. The speed is restored when the finger
@@ -823,15 +869,12 @@ class PlayerActivity : ComponentActivity() {
     private fun updateToolLabels() {
         binding.frameRateLabel.text = "${smoothMotion.maxFps}fps"
         binding.speedLabel.text = "${player.playbackParameters.speed}x"
+        binding.speedChip.text = "${player.playbackParameters.speed}X"
         binding.orientationLabel.text = when (requestedOrientation) {
             ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE -> "横屏"
             ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT -> "竖屏"
             else -> "方向"
         }
-        // The number written inside each seek arrow is the current step.
-        val seconds = (seekStepMs / 1000).toString()
-        binding.rewindLabel.text = seconds
-        binding.forwardLabel.text = seconds
     }
 
     private fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
@@ -899,3 +942,6 @@ private const val PROGRESS_INTERVAL_MS = 250L
 
 /** How long a seek button must be held before it boosts playback instead of seeking. */
 private const val LONG_PRESS_MS = 500L
+
+/** How far a finger may wander before the gesture stops counting as a tap/hold. */
+private const val TOUCH_SLOP = 24f

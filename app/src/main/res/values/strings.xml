@@ -17,6 +17,10 @@
     <string name="rewind">后退 10 秒</string>
     <string name="forward">前进 10 秒</string>
     <string name="play_pause">播放 / 暂停</string>
+    <string name="lock">锁定屏幕</string>
+    <string name="unlock">解锁</string>
+    <string name="locked_toast">已锁定</string>
+    <string name="unlocked_toast">已解锁</string>
     <string name="status_idle">未选择视频</string>
     <string name="unsupported_gpu">这台手机的图形驱动不支持（需要 OpenGL ES 3.2）</string>
     <string name="no_audio_tracks">这个视频没有音轨</string>
