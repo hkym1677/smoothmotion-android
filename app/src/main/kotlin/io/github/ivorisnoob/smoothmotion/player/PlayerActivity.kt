@@ -165,12 +165,15 @@ class PlayerActivity : ComponentActivity() {
         binding.prevButton.setOnClickListener { playPrevious() }
         binding.nextButton.setOnClickListener { playNext(manual = true) }
 
-        // Play mode button cycles repeat-one -> auto-next -> shuffle.
-        binding.playModeButton.setOnClickListener { cyclePlayMode() }
+        // Play mode lives in the round tool row and cycles
+        // repeat-one -> auto-next -> shuffle.
+        binding.playModeTool.setOnClickListener { cyclePlayMode() }
         binding.playlistButton.setOnClickListener { showPlaylist() }
-
+        // Either bottom-bar lock locks; either centred overlay lock unlocks.
         binding.lockButton.setOnClickListener { setScreenLocked(true) }
-        binding.lockOverlayButton.setOnClickListener { setScreenLocked(false) }
+        binding.lockButtonRight.setOnClickListener { setScreenLocked(true) }
+        binding.lockOverlayLeft.setOnClickListener { setScreenLocked(false) }
+        binding.lockOverlayRight.setOnClickListener { setScreenLocked(false) }
 
         binding.seekBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) {
@@ -676,9 +679,9 @@ class PlayerActivity : ComponentActivity() {
             }
             android.view.MotionEvent.ACTION_UP -> {
                 if (screenLocked) {
-                    // Toggle the lock button: show it if hidden, hide it if shown.
-                    binding.lockOverlayButton.visibility =
-                        if (binding.lockOverlayButton.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+                    // Toggle the centred lock pair: show them if hidden, hide if shown.
+                    binding.lockOverlay.visibility =
+                        if (binding.lockOverlay.visibility == View.VISIBLE) View.GONE else View.VISIBLE
                     return@OnTouchListener true
                 }
                 ui.removeCallbacks(longPressRunnable)
@@ -730,12 +733,11 @@ class PlayerActivity : ComponentActivity() {
         screenLocked = locked
         if (locked) {
             binding.chrome.visibility = View.GONE
-            binding.lockOverlayButton.visibility = View.GONE
+            binding.lockOverlay.visibility = View.GONE
             ui.removeCallbacks(hideChrome)
             toast(getString(R.string.locked_toast))
         } else {
-            binding.lockOverlayButton.visibility = View.GONE
-            binding.lockButton.setImageResource(R.drawable.ic_unlock)
+            binding.lockOverlay.visibility = View.GONE
             toast(getString(R.string.unlocked_toast))
             setChromeVisible(true)
         }
@@ -757,7 +759,8 @@ class PlayerActivity : ComponentActivity() {
         // Keep the controls up for the whole hold: if the idle timer fired
         // mid-press the chrome would vanish under the finger.
         ui.removeCallbacks(hideChrome)
-        toast("${boostSpeed}x 播放中")
+        vibrateTick()
+        showBoostIndicator()
     }
 
     private fun boostStop() {
@@ -765,7 +768,103 @@ class PlayerActivity : ComponentActivity() {
         boosting = false
         player.setPlaybackSpeed(speedBeforeBoost)
         updateToolLabels()
+        hideBoostIndicator()
         scheduleHide()
+    }
+
+    /**
+     * A short tick when the hold turns into a boost, the way the reference
+     * player confirms the gesture. Uses the platform's own long-press feedback
+     * constant so it matches the rest of the system.
+     */
+    private fun vibrateTick() {
+        runCatching {
+            val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                (getSystemService(VIBRATOR_MANAGER_SERVICE) as android.os.VibratorManager).defaultVibrator
+            } else {
+                @Suppress("DEPRECATION")
+                getSystemService(VIBRATOR_SERVICE) as android.os.Vibrator
+            }
+            if (!vibrator.hasVibrator()) return
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                vibrator.vibrate(
+                    android.os.VibrationEffect.createOneShot(
+                        28,
+                        android.os.VibrationEffect.DEFAULT_AMPLITUDE,
+                    )
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                vibrator.vibrate(28)
+            }
+        }
+    }
+
+    /**
+     * Fades the boost pill in. It is the reference player's indicator: a dark
+     * rounded pill with "›››" and the speed, drawn by this layout rather than
+     * a Toast so it can scale and fade.
+     */
+    private fun showBoostIndicator() {
+        binding.boostText.text = String.format("%.1fX", boostSpeed)
+        val indicator = binding.boostIndicator
+        indicator.visibility = View.VISIBLE
+        indicator.animate().cancel()
+        // Start slightly small and transparent, then pop to full size: the
+        // reference player's indicator arrives with a small scale-up.
+        indicator.alpha = 0f
+        indicator.scaleX = 0.86f
+        indicator.scaleY = 0.86f
+        indicator
+            .animate()
+            .alpha(1f)
+            .scaleX(1f)
+            .scaleY(1f)
+            .setDuration(120)
+            .start()
+        // Restart the chevrons so they read as "moving faster".
+        animateChevrons()
+    }
+
+    /**
+     * Fades the pill out on release — quickly, about 0.1 s. The user asked for
+     * "immediately on release", so there is no lingering tail.
+     */
+    private fun hideBoostIndicator() {
+        val indicator = binding.boostIndicator
+        indicator.animate().cancel()
+        indicator
+            .animate()
+            .alpha(0f)
+            .setDuration(100)
+            .withEndAction {
+                if (!boosting) indicator.visibility = View.INVISIBLE
+            }
+            .start()
+    }
+
+    /**
+     * Keeps the chevrons pulsing while the boost is on, so the pill looks
+     * alive rather than static — the same trick the reference player uses.
+     */
+    private fun animateChevrons() {
+        val chevrons = binding.boostChevrons
+        chevrons.animate().cancel()
+        fun pulse(stage: Int) {
+            if (!boosting) {
+                chevrons.alpha = 1f
+                return
+            }
+            val from = if (stage == 0) 0.35f else 1f
+            val to = if (stage == 0) 1f else 0.35f
+            chevrons.alpha = from
+            chevrons.animate()
+                .alpha(to)
+                .setDuration(420)
+                .withEndAction { pulse(if (stage == 0) 1 else 0) }
+                .start()
+        }
+        pulse(0)
     }
 
     /** True while a seek button is held down and playback is boosted. */
@@ -913,13 +1012,18 @@ class PlayerActivity : ComponentActivity() {
     }
 
     private fun updatePlayModeIcon() {
-        binding.playModeButton.setImageResource(
+        binding.playModeIcon.setImageResource(
             when (playMode) {
                 PlayMode.REPEAT_ONE -> R.drawable.ic_repeat_one
                 PlayMode.AUTO_NEXT -> R.drawable.ic_next
                 PlayMode.SHUFFLE -> R.drawable.ic_shuffle
             }
         )
+        binding.playModeLabel.text = when (playMode) {
+            PlayMode.REPEAT_ONE -> "单集循环"
+            PlayMode.AUTO_NEXT -> "自动连播"
+            PlayMode.SHUFFLE -> "随机播放"
+        }
     }
 
     private fun playNext(manual: Boolean) {
